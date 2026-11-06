@@ -1,0 +1,21 @@
+# Дефолты бота Impulse Bybit (дублируют BotSettings / impulse.config).
+name: Impulse Bybit
+trading_mode: dry_run   # dry_run | demo | live
+entry_side_mode: continuation
+timeframe: "1"
+lvl_filter: true
+max_enabled: true
+risk:
+  stake_usdt: 25
+  max_open_trades: 3
+  daily_loss_usdt: 100
+  leverage: 5
+  sl_percent: 0.35
+  tp_percent: 0.55
+  max_hold_bars: 5
+universe:
+  mode: top_n
+  top_n: 30
+  min_turnover24h: 5000000
+  whitelist: []
+  blacklist: [USDCUSDT, USDEUSDT]

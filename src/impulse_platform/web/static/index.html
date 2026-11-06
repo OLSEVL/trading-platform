@@ -1,0 +1,69 @@
+<!DOCTYPE html>
+<!-- Страница «График» (/) — инструменты слева, live-свечи справа. Логика: dashboard.js + live-kline.js -->
+<html lang="ru">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>График · Impulse Platform</title>
+  <link rel="stylesheet" href="/static/app.css" />
+  <!-- Lightweight Charts: свечи, объём, оси, зум/пан -->
+  <script src="https://unpkg.com/lightweight-charts@4.2.0/dist/lightweight-charts.standalone.production.js"></script>
+</head>
+<body class="page-dashboard">
+  <header class="top">
+    <div class="row">
+      <div class="brand">Impulse Platform</div>
+      <nav id="main-nav" class="main-nav"></nav>
+    </div>
+    <div class="muted">Bybit USDT perpetual · анализ графика</div>
+  </header>
+
+  <!-- Full-bleed: сайдбар + холст на всю высоту окна (без max-width) -->
+  <main class="dash">
+    <!-- Список пар Bybit (тикеры REST); клик грузит историю и подписывает WS -->
+    <aside class="dash-aside panel-flat">
+      <div class="dash-aside-head">
+        <div class="row between">
+          <h2>Инструменты</h2>
+          <button class="btn secondary" id="btn-refresh-tickers" type="button">Обновить</button>
+        </div>
+        <label class="field">
+          Фильтр
+          <input id="sym-filter" placeholder="Поиск инструмента…" autocomplete="off" />
+        </label>
+      </div>
+      <div id="symbols" class="side-list dash-syms"></div>
+    </aside>
+
+    <section class="dash-chart panel-flat">
+      <div class="dash-chart-toolbar row between">
+        <div class="row" style="gap:14px;align-items:baseline;min-width:0;flex:1">
+          <h2 id="chart-title">Выберите пару</h2>
+          <!-- Тултип O/H/L/C/Vol при наведении (или последняя свеча) -->
+          <div id="chart-ohlc" class="chart-ohlc" aria-live="polite"></div>
+        </div>
+        <div class="row">
+          <!-- Таймфрейм kline: и REST interval, и WS topic kline.{tf}.{symbol} -->
+          <select id="tf-select" title="Таймфрейм свечей">
+            <option value="1">1m</option>
+            <option value="3">3m</option>
+            <option value="5" selected>5m</option>
+            <option value="15">15m</option>
+            <option value="60">1h</option>
+          </select>
+          <span class="muted" id="chart-meta">—</span>
+        </div>
+      </div>
+      <!-- Холст LWC: свечи + гистограмма объёма -->
+      <div id="chart" class="dash-chart-canvas"></div>
+      <p class="hint dash-footnote">
+        Bybit-style: свечи + объём, зум колёсиком, пан перетаскиванием, OHLC при наведении.
+        Live WS одной пары; скан бота — отдельно на сервере.
+      </p>
+    </section>
+  </main>
+  <script src="/static/nav.js"></script>
+  <script src="/static/live-kline.js"></script>
+  <script src="/static/dashboard.js"></script>
+</body>
+</html>

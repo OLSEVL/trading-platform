@@ -1,0 +1,97 @@
+<!DOCTYPE html>
+<!-- Рабочая страница бота (/bots/{id}): universe, скан, сигналы, мини-график, живой лог. -->
+<html lang="ru">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Bot · Impulse</title>
+  <link rel="stylesheet" href="/static/app.css" />
+  <script src="https://unpkg.com/lightweight-charts@4.2.0/dist/lightweight-charts.standalone.production.js"></script>
+</head>
+<body>
+  <header class="top">
+    <div class="row">
+      <div class="brand">Impulse Platform</div>
+      <nav id="main-nav" class="main-nav"></nav>
+      <span class="brand-sep">/</span>
+      <div class="brand" id="bot-name">Bot</div>
+      <span class="pill" id="bot-mode">dry_run</span>
+      <span class="pill" id="bot-status">stopped</span>
+    </div>
+    <div class="row">
+      <a class="btn secondary" id="link-settings" href="#">Настройки</a>
+      <button class="btn secondary" id="btn-universe" type="button">Обновить universe</button>
+      <button class="btn secondary" id="btn-scan" type="button">Scan once</button>
+      <button class="btn" id="btn-start" type="button">Start</button>
+      <button class="btn secondary" id="btn-stop" type="button">Stop</button>
+    </div>
+  </header>
+
+  <main class="wrap bot-page">
+    <!-- Сверху: пары / график / сигналы; лог и метрики круга — под графиком -->
+    <div class="bot-layout">
+      <section class="panel">
+        <h2>Сканируемые</h2>
+        <p class="hint">Клик — график пары.</p>
+        <div id="symbols" class="side-list"></div>
+      </section>
+      <section class="panel chart-panel">
+        <div class="row between" style="margin-bottom:8px">
+          <h2 id="chart-title">Chart</h2>
+          <span class="muted" id="chart-meta">—</span>
+        </div>
+        <div id="chart"></div>
+      </section>
+      <section class="panel">
+        <h2>Сигналы</h2>
+        <p class="hint">Impulse-хиты. Клик — пара на графике.</p>
+        <div id="signals" class="signals"></div>
+      </section>
+    </div>
+
+    <div class="bot-log-row">
+      <section class="panel bot-log-panel">
+        <div class="row between bot-log-head">
+          <h2>Лог скана</h2>
+          <div class="row" style="gap:10px">
+            <span class="muted" id="log-meta">—</span>
+            <button type="button" class="btn secondary" id="btn-log-clear" title="Очистить только локальный вид">Очистить вид</button>
+          </div>
+        </div>
+        <div id="bot-log" class="bot-log" aria-live="polite"></div>
+      </section>
+      <aside class="panel bot-round-stats" aria-label="Время круга скана">
+        <h2>Круг скана</h2>
+        <p class="hint" id="stat-round-hint">Последний полный обход universe</p>
+        <div class="round-stat">
+          <span class="round-stat-label">Время круга</span>
+          <span class="round-stat-value" id="stat-round-sec">—</span>
+        </div>
+        <div class="round-stat">
+          <span class="round-stat-label">Bybit linear</span>
+          <span class="round-stat-value" id="stat-bybit-total">—</span>
+        </div>
+        <div class="round-stat">
+          <span class="round-stat-label">В скане (юниверс)</span>
+          <span class="round-stat-value" id="stat-round-pairs">—</span>
+        </div>
+        <div class="round-stat">
+          <span class="round-stat-label">Обработано</span>
+          <span class="round-stat-value" id="stat-round-done">—</span>
+        </div>
+        <div class="round-stat">
+          <span class="round-stat-label">Пар / сек</span>
+          <span class="round-stat-value" id="stat-round-pps">—</span>
+        </div>
+        <div class="round-stat">
+          <span class="round-stat-label">Номер круга</span>
+          <span class="round-stat-value" id="stat-round-no">—</span>
+        </div>
+      </aside>
+    </div>
+  </main>
+  <script src="/static/nav.js"></script>
+  <script src="/static/live-kline.js"></script>
+  <script src="/static/bot.js"></script>
+</body>
+</html>

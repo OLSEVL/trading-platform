@@ -1,0 +1,287 @@
+<!DOCTYPE html>
+<!-- Настройки бота (/bots/{id}/settings): Impulse как на platform + импорт. -->
+<html lang="ru">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Настройки бота · Impulse</title>
+  <link rel="stylesheet" href="/static/app.css" />
+</head>
+<body>
+  <header class="top">
+    <div class="row">
+      <div class="brand">Impulse Platform</div>
+      <nav id="main-nav" class="main-nav"></nav>
+      <span class="brand-sep">/</span>
+      <a class="brand bot-crumb" id="bot-name-link" href="#">Bot</a>
+      <span class="brand-sep">/</span>
+      <div class="brand">Настройки</div>
+      <span class="pill" id="bot-mode">dry_run</span>
+      <span class="pill" id="bot-status">stopped</span>
+    </div>
+    <div class="row">
+      <a class="btn secondary" id="link-bot" href="#">← К боту</a>
+    </div>
+  </header>
+
+  <main class="wrap">
+    <p class="page-lead">
+      Настройки Impulse (как на platform), universe и риск Bybit.
+      Можно импортировать конфиг с бота platform (#47 / #49) или вставить JSON.
+    </p>
+
+    <!-- Импорт с platform -->
+    <section class="panel toolbar" style="margin-bottom:12px">
+      <h2>Импорт с platform</h2>
+      <div class="settings-grid">
+        <label class="field">
+          <span class="field-label">Бот platform</span>
+          <select id="f-platform-bot">
+            <option value="">— загрузка списка —</option>
+          </select>
+          <span class="hint" data-hint="import_platform"></span>
+        </label>
+        <div class="field" style="align-self:end">
+          <span class="field-label">&nbsp;</span>
+          <button type="button" class="btn" id="btn-import-platform">Импортировать Impulse</button>
+          <span class="hint">Подтянет профили, trim, MAX, LVL, workers. Universe/риск Bybit не трогает.</span>
+        </div>
+        <label class="field field-span">
+          <span class="field-label">Или вставить JSON конфига</span>
+          <textarea id="f-import-json" rows="4" placeholder='{"entry_side_mode":"continuation","profiles":[...]} или {"config":{...},"name":"..."}'></textarea>
+          <span class="hint" data-hint="import_json"></span>
+        </label>
+        <div class="field" style="align-self:end">
+          <span class="field-label">&nbsp;</span>
+          <button type="button" class="btn secondary" id="btn-import-json">Применить JSON</button>
+          <span class="muted" id="import-msg"></span>
+        </div>
+      </div>
+    </section>
+
+    <section class="panel toolbar">
+      <form id="settings-form">
+        <div class="settings-grid">
+          <h2 class="settings-section-title">Основные</h2>
+
+          <label class="field">
+            <span class="field-label">Имя</span>
+            <input id="f-name" />
+            <span class="hint" data-hint="name"></span>
+          </label>
+          <label class="field">
+            <span class="field-label">Режим исполнения</span>
+            <select id="f-mode">
+              <option value="dry_run">dry_run — симулятор</option>
+              <option value="demo">demo — Bybit Demo</option>
+              <option value="live">live — реальный счёт</option>
+            </select>
+            <span class="hint" data-hint="trading_mode"></span>
+          </label>
+          <label class="field">
+            <span class="field-label">Направление входа</span>
+            <select id="f-entry">
+              <option value="continuation">continuation — по импульсу</option>
+              <option value="bounce">bounce — отбой от LVL</option>
+            </select>
+            <span class="hint" data-hint="entry_side_mode"></span>
+          </label>
+          <label class="field">
+            <span class="field-label">LVL-фильтр</span>
+            <select id="f-lvl">
+              <option value="1">включён</option>
+              <option value="0">выключен</option>
+            </select>
+            <span class="hint" data-hint="lvl_filter"></span>
+          </label>
+          <label class="field">
+            <span class="field-label">MAX-серии</span>
+            <select id="f-max">
+              <option value="1">включены</option>
+              <option value="0">выключены</option>
+            </select>
+            <span class="hint" data-hint="max_enabled"></span>
+          </label>
+          <label class="field">
+            <span class="field-label">Scan workers</span>
+            <input type="number" id="f-workers" min="1" max="12" />
+            <span class="hint" data-hint="scan_workers"></span>
+          </label>
+
+          <h2 class="settings-section-title">Impulse (алгоритм)</h2>
+
+          <label class="field">
+            <span class="field-label">Count (баров REST)</span>
+            <input type="number" id="f-count" min="110" max="2000" />
+            <span class="hint" data-hint="count"></span>
+          </label>
+          <label class="field">
+            <span class="field-label">History period (trim lookback)</span>
+            <input type="number" id="f-history" min="20" max="500" />
+            <span class="hint" data-hint="history_period"></span>
+          </label>
+          <label class="field">
+            <span class="field-label">Trim low</span>
+            <input type="number" id="f-trim-low" min="0" max="90" />
+            <span class="hint" data-hint="trim_low_count"></span>
+          </label>
+          <label class="field">
+            <span class="field-label">Trim high</span>
+            <input type="number" id="f-trim-high" min="0" max="90" />
+            <span class="hint" data-hint="trim_high_count"></span>
+          </label>
+          <label class="field">
+            <span class="field-label">MAX % default</span>
+            <input type="number" id="f-max-pct" step="1" min="100" max="300" />
+            <span class="hint" data-hint="max_percent_default"></span>
+          </label>
+          <label class="field">
+            <span class="field-label">MAX % len=1</span>
+            <input type="number" id="f-max-pct-1" step="1" min="100" max="300" />
+            <span class="hint" data-hint="max_percent_series"></span>
+          </label>
+          <label class="field">
+            <span class="field-label">MAX % len=2</span>
+            <input type="number" id="f-max-pct-2" step="1" min="100" max="300" />
+            <span class="hint" data-hint="max_percent_series"></span>
+          </label>
+          <label class="field">
+            <span class="field-label">MAX only longest</span>
+            <select id="f-max-longest">
+              <option value="1">да</option>
+              <option value="0">нет</option>
+            </select>
+            <span class="hint" data-hint="max_only_longest"></span>
+          </label>
+          <label class="field">
+            <span class="field-label">Overlay forming HTF</span>
+            <select id="f-overlay-htf">
+              <option value="1">вкл</option>
+              <option value="0">выкл</option>
+            </select>
+            <span class="hint" data-hint="overlay_forming_htf"></span>
+          </label>
+          <label class="field">
+            <span class="field-label">M5 take (баров)</span>
+            <input type="number" id="f-m5" min="20" max="300" />
+            <span class="hint" data-hint="m5_take"></span>
+          </label>
+          <label class="field">
+            <span class="field-label">M15 take</span>
+            <input type="number" id="f-m15" min="20" max="300" />
+            <span class="hint" data-hint="m15_take"></span>
+          </label>
+          <label class="field">
+            <span class="field-label">M30 take</span>
+            <input type="number" id="f-m30" min="10" max="200" />
+            <span class="hint" data-hint="m30_take"></span>
+          </label>
+
+          <h2 class="settings-section-title">Профили Impulse</h2>
+          <div class="field-span profiles-wrap">
+            <p class="hint" style="margin-bottom:8px" data-hint="profiles"></p>
+            <div class="profiles-table-scroll">
+              <table class="profiles-table" id="profiles-table">
+                <thead>
+                  <tr>
+                    <th>On</th>
+                    <th>LVL</th>
+                    <th>Emoji</th>
+                    <th>Label</th>
+                    <th>Id</th>
+                    <th>×1</th>
+                    <th>×2</th>
+                    <th>×3</th>
+                    <th>×4</th>
+                  </tr>
+                </thead>
+                <tbody id="profiles-body"></tbody>
+              </table>
+            </div>
+          </div>
+
+          <h2 class="settings-section-title">Universe (какие пары сканировать)</h2>
+
+          <label class="field">
+            <span class="field-label">Режим списка</span>
+            <select id="f-universe-mode">
+              <option value="all_linear">all_linear — все USDT linear</option>
+              <option value="top_n">top_n — топ по обороту</option>
+              <option value="manual">manual — только whitelist</option>
+              <option value="manual_plus_filters">manual + filters</option>
+            </select>
+            <span class="hint" data-hint="universe_mode"></span>
+          </label>
+          <label class="field">
+            <span class="field-label">Top N</span>
+            <input type="number" id="f-topn" min="0" max="1000" />
+            <span class="hint" data-hint="top_n"></span>
+          </label>
+          <label class="field">
+            <span class="field-label">Min turnover 24h (USDT)</span>
+            <input type="number" id="f-turnover" step="1000" />
+            <span class="hint" data-hint="min_turnover24h"></span>
+          </label>
+          <label class="field field-span">
+            <span class="field-label">Whitelist</span>
+            <textarea id="f-whitelist" placeholder="BTCUSDT, ETHUSDT"></textarea>
+            <span class="hint" data-hint="whitelist"></span>
+          </label>
+          <label class="field field-span">
+            <span class="field-label">Blacklist</span>
+            <textarea id="f-blacklist"></textarea>
+            <span class="hint" data-hint="blacklist"></span>
+          </label>
+
+          <h2 class="settings-section-title">Риск и выход (Bybit)</h2>
+
+          <label class="field">
+            <span class="field-label">Stake USDT</span>
+            <input type="number" id="f-stake" step="0.1" min="1" />
+            <span class="hint" data-hint="stake_usdt"></span>
+          </label>
+          <label class="field">
+            <span class="field-label">Плечо</span>
+            <input type="number" id="f-leverage" min="1" max="50" />
+            <span class="hint" data-hint="leverage"></span>
+          </label>
+          <label class="field">
+            <span class="field-label">Max open trades</span>
+            <input type="number" id="f-max-open" min="1" max="50" />
+            <span class="hint" data-hint="max_open_trades"></span>
+          </label>
+          <label class="field">
+            <span class="field-label">Daily loss USDT</span>
+            <input type="number" id="f-daily-loss" step="1" min="0" />
+            <span class="hint" data-hint="daily_loss_usdt"></span>
+          </label>
+          <label class="field">
+            <span class="field-label">SL %</span>
+            <input type="number" id="f-sl" step="0.01" min="0.01" />
+            <span class="hint" data-hint="sl_percent"></span>
+          </label>
+          <label class="field">
+            <span class="field-label">TP %</span>
+            <input type="number" id="f-tp" step="0.01" min="0.01" />
+            <span class="hint" data-hint="tp_percent"></span>
+          </label>
+          <label class="field">
+            <span class="field-label">Max hold bars</span>
+            <input type="number" id="f-hold" min="1" max="120" />
+            <span class="hint" data-hint="max_hold_bars"></span>
+          </label>
+        </div>
+
+        <div class="settings-actions">
+          <button type="submit" class="btn">Сохранить настройки</button>
+          <a class="btn secondary" id="link-bot-bottom" href="#">К боту</a>
+          <span class="muted" id="save-msg"></span>
+        </div>
+      </form>
+    </section>
+  </main>
+  <script src="/static/nav.js"></script>
+  <script src="/static/hints.js"></script>
+  <script src="/static/bot-settings.js"></script>
+</body>
+</html>

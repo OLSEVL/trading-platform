@@ -1,0 +1,462 @@
+/*
+ * Общие стили UI Impulse Platform.
+ * Блоки:
+ *  - :root / body / .top / .main-nav — тема и шапка (График | Боты)
+ *  - .page-dashboard / .dash* / .chart-ohlc — full-bleed график на /
+ *  - .wrap / .bot-layout / .bot-card — страницы /bots и /bots/{id}
+ *  - .settings-grid / .field — выровненная форма /bots/{id}/settings
+ */
+:root {
+  --bg: #0e1116;
+  --panel: #161b22;
+  --line: #2a323d;
+  --text: #e8eef6;
+  --muted: #8b98a8;
+  --accent: #3d9cf0;
+  --up: #22c55e;
+  --down: #ef4444;
+  --warn: #f59e0b;
+  font-family: "IBM Plex Sans", "Segoe UI", system-ui, sans-serif;
+}
+
+* { box-sizing: border-box; }
+html, body { height: 100%; }
+body {
+  margin: 0;
+  background: radial-gradient(1200px 600px at 10% -10%, #1a2330 0%, var(--bg) 55%);
+  color: var(--text);
+  min-height: 100vh;
+}
+/* --- Страница «График» (/): на всю ширину/высоту окна --- */
+body.page-dashboard {
+  display: flex;
+  flex-direction: column;
+  height: 100vh;
+  overflow: hidden;
+  background: var(--bg);
+}
+.top {
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+  padding: 16px 24px;
+  border-bottom: 1px solid var(--line);
+  background: rgba(14, 17, 22, 0.85);
+  backdrop-filter: blur(8px);
+  position: sticky;
+  top: 0;
+  z-index: 5;
+}
+.brand { font-weight: 650; letter-spacing: 0.02em; font-size: 1.1rem; }
+.brand-sep { color: var(--muted); margin: 0 4px; }
+.muted { color: var(--muted); font-size: 0.85rem; }
+.main-nav { display: flex; gap: 6px; margin-left: 16px; }
+.nav-link {
+  color: var(--muted);
+  text-decoration: none;
+  padding: 6px 12px;
+  border-radius: 8px;
+  font-size: 0.9rem;
+  font-weight: 500;
+}
+.nav-link:hover { color: var(--text); background: #1c2430; }
+.nav-link.active { color: var(--text); background: #243041; }
+.page-lead {
+  color: var(--muted);
+  font-size: 0.92rem;
+  margin: 0 0 16px;
+  max-width: 72ch;
+  line-height: 1.45;
+}
+.hint {
+  display: block;
+  margin-top: 4px;
+  color: #7d8b9c;
+  font-size: 0.72rem;
+  font-weight: 400;
+  line-height: 1.4;
+}
+.chart-panel #chart { min-height: 480px; }
+/* Страницы ботов — контент на всю ширину (как max-w-none в platform), без узкой колонки 1400px */
+.wrap {
+  padding: 16px 16px 32px;
+  max-width: none;
+  width: 100%;
+  margin: 0;
+  box-sizing: border-box;
+}
+
+/* Сетка dashboard: сайдбар инструментов | холст графика */
+.dash {
+  flex: 1;
+  min-height: 0;
+  display: grid;
+  grid-template-columns: 224px 1fr;
+  width: 100%;
+  overflow: hidden;
+}
+.panel-flat {
+  background: #12171e;
+  border: 0;
+  border-radius: 0;
+  padding: 0;
+}
+.dash-aside {
+  border-right: 1px solid var(--line);
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  background: #0f141b;
+}
+.dash-aside-head {
+  padding: 12px;
+  border-bottom: 1px solid var(--line);
+  flex-shrink: 0;
+}
+.dash-aside-head h2 { margin: 0 0 10px; font-size: 0.95rem; }
+.dash-syms {
+  flex: 1;
+  min-height: 0;
+  max-height: none;
+  overflow: auto;
+  gap: 0;
+}
+.dash-syms .sym {
+  border-radius: 0;
+  border: 0;
+  border-bottom: 1px solid #1a222d;
+  padding: 10px 14px;
+}
+.dash-chart {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  min-height: 0;
+  background: #0b0f14;
+}
+.dash-chart-toolbar {
+  padding: 8px 14px;
+  border-bottom: 1px solid #1e2329;
+  flex-shrink: 0;
+  background: #0b0e11;
+  gap: 12px;
+}
+.dash-chart-toolbar h2 {
+  margin: 0;
+  font-size: 1rem;
+  font-weight: 650;
+  letter-spacing: 0.02em;
+  white-space: nowrap;
+}
+/* Тултип O/H/L/C/Vol над графиком (как readout на Bybit) */
+.chart-ohlc {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px 14px;
+  font-size: 0.78rem;
+  color: #848e9c;
+  font-variant-numeric: tabular-nums;
+  min-width: 0;
+}
+.chart-ohlc b { font-weight: 600; color: #eaecef; }
+.chart-ohlc.up b { color: #0ecb81; }
+.chart-ohlc.down b { color: #f6465d; }
+.chart-ohlc .ohlc-time { color: #848e9c; margin-right: 4px; }
+/* Холст LWC: свечи + объём; cursor — подсказка, что есть crosshair/тултип */
+.dash-chart-canvas,
+#chart.dash-chart-canvas {
+  flex: 1;
+  min-height: 0;
+  height: auto !important;
+  width: 100%;
+  border: 0;
+  border-radius: 0;
+  background: #0b0e11;
+  cursor: crosshair;
+}
+.dash-footnote {
+  padding: 8px 14px 10px;
+  margin: 0;
+  border-top: 1px solid var(--line);
+  flex-shrink: 0;
+}
+/* Узкий экран только на совсем маленьких ширинах — иначе как platform: сайдбар слева */
+@media (max-width: 640px) {
+  .dash { grid-template-columns: 1fr; }
+  .dash-aside { max-height: 36vh; border-right: 0; border-bottom: 1px solid var(--line); }
+}
+.panel {
+  background: var(--panel);
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  padding: 16px;
+}
+.row { display: flex; gap: 12px; align-items: center; flex-wrap: wrap; }
+.row.between { justify-content: space-between; }
+h1, h2 { margin: 0 0 12px; font-size: 1.15rem; font-weight: 600; }
+.btn, button.btn {
+  background: var(--accent);
+  color: #041018;
+  border: 0;
+  border-radius: 8px;
+  padding: 8px 14px;
+  font-weight: 600;
+  cursor: pointer;
+}
+.btn.secondary { background: #243041; color: var(--text); }
+.btn.danger { background: #7f1d1d; color: #fecaca; }
+.bots-list { display: grid; gap: 10px; }
+/* Карточка: ссылка на бота + кнопка «Настройки» рядом */
+.bot-card {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  justify-content: space-between;
+  padding: 14px;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  color: inherit;
+  background: #12171e;
+}
+.bot-card:hover { border-color: var(--accent); }
+.bot-card-main {
+  flex: 1;
+  min-width: 0;
+  color: inherit;
+  text-decoration: none;
+}
+.bot-card-settings { flex-shrink: 0; text-decoration: none; }
+.bot-crumb {
+  color: var(--text);
+  text-decoration: none;
+}
+.bot-crumb:hover { color: var(--accent); }
+.bot-title { font-weight: 600; margin-bottom: 6px; }
+.bot-meta { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; }
+.pill {
+  font-size: 0.75rem;
+  padding: 2px 8px;
+  border-radius: 999px;
+  background: #243041;
+  color: var(--muted);
+}
+.pill.running { background: #14532d; color: #bbf7d0; }
+.pill.stopped { background: #334155; color: #cbd5e1; }
+.pill.error { background: #7f1d1d; color: #fecaca; }
+
+/* Страница бота: график сверху, лог + метрики круга — под ним */
+.bot-page { display: flex; flex-direction: column; gap: 12px; }
+/* Лог слева + карточка метрик круга справа */
+.bot-log-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 220px;
+  gap: 12px;
+  align-items: stretch;
+}
+@media (max-width: 900px) {
+  .bot-log-row { grid-template-columns: 1fr; }
+}
+.bot-log-panel { padding-bottom: 10px; min-width: 0; }
+.bot-log-head { margin-bottom: 8px; }
+.bot-log-head h2 { margin: 0; }
+.bot-log {
+  height: 220px;
+  overflow: auto;
+  background: #0b0f14;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  padding: 8px 10px;
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-size: 0.75rem;
+  line-height: 1.45;
+  color: #9aa7b5;
+}
+.bot-log .log-line { white-space: pre-wrap; word-break: break-word; }
+.bot-log .log-line.hit { color: #0ecb81; }
+.bot-log .log-line.warn { color: #f59e0b; }
+.bot-log .log-line.error { color: #f6465d; }
+.bot-log .log-ts { color: #5c6b7a; margin-right: 8px; }
+.bot-round-stats h2 { margin: 0 0 4px; }
+.bot-round-stats .hint { margin: 0 0 12px; }
+.round-stat {
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+  gap: 8px;
+  padding: 8px 0;
+  border-bottom: 1px solid #1a222d;
+}
+.round-stat:last-child { border-bottom: 0; }
+.round-stat-label { color: var(--muted); font-size: 0.78rem; }
+.round-stat-value {
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-size: 1rem;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  color: var(--text);
+}
+
+.bot-layout {
+  display: grid;
+  /* Шире центр графика, как на platform bot page */
+  grid-template-columns: 240px minmax(0, 1fr) 320px;
+  gap: 12px;
+  min-height: calc(100vh - 160px);
+  width: 100%;
+}
+@media (max-width: 1100px) {
+  .bot-layout { grid-template-columns: 1fr; }
+}
+.side-list {
+  max-height: 70vh;
+  overflow: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+.sym {
+  padding: 8px 10px;
+  border-radius: 8px;
+  cursor: pointer;
+  border: 1px solid transparent;
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-size: 0.85rem;
+}
+.sym:hover { background: #1c2430; }
+.sym.active { border-color: var(--accent); background: #1a2838; }
+#chart {
+  height: 480px;
+  width: 100%;
+  border-radius: 8px;
+  border: 1px solid var(--line);
+  background: #0b0f14;
+}
+.signals { max-height: 70vh; overflow: auto; display: flex; flex-direction: column; gap: 8px; }
+.signal {
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  padding: 8px 10px;
+  font-size: 0.85rem;
+  background: #12171e;
+}
+.signal.long { border-left: 3px solid var(--up); }
+.signal.short { border-left: 3px solid var(--down); }
+/*
+ * Форма /bots/{id}/settings:
+ * 3 колонки + CSS subgrid — подписи, инпуты и хинты в ряд на одной линии.
+ */
+.settings-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  column-gap: 16px;
+  row-gap: 4px;
+  align-items: stretch;
+}
+.settings-grid .field-span {
+  grid-column: 1 / -1;
+}
+/* Заголовок секции внутри формы — на всю ширину сетки */
+.settings-section-title {
+  grid-column: 1 / -1;
+  margin: 18px 0 8px;
+  font-size: 1.05rem;
+  font-weight: 600;
+}
+.settings-section-title:first-child { margin-top: 0; }
+
+/* Каждое поле занимает 3 строки subgrid: label / control / hint */
+label.field {
+  display: grid;
+  grid-template-rows: subgrid;
+  grid-row: span 3;
+  gap: 0;
+  margin: 0;
+  min-width: 0;
+  font-size: 0.8rem;
+  color: var(--muted);
+  align-content: start;
+}
+/* Первая строка поля — название настройки */
+label.field > .field-label {
+  display: block;
+  padding-bottom: 6px;
+  line-height: 1.25;
+  color: var(--muted);
+  font-size: 0.8rem;
+  font-weight: 500;
+}
+/* Вторая строка — контрол одинаковой высоты во всех колонках */
+label.field > input,
+label.field > select,
+label.field > textarea {
+  width: 100%;
+  min-width: 0;
+  min-height: 38px;
+  align-self: start;
+}
+/* Третья строка — подсказка; выравнивает низ ряда даже при разной длине текста */
+label.field > .hint {
+  margin-top: 6px;
+  min-height: 2.6em;
+}
+input, select, textarea {
+  background: #0b0f14;
+  border: 1px solid var(--line);
+  color: var(--text);
+  border-radius: 8px;
+  padding: 8px 10px;
+  font: inherit;
+}
+textarea {
+  min-height: 72px;
+  font-family: ui-monospace, monospace;
+  font-size: 0.8rem;
+  resize: vertical;
+}
+.toolbar { margin-bottom: 12px; }
+.toolbar h2 { margin-bottom: 10px; }
+/* Таблица профилей Impulse (как блок profiles на platform) */
+.profiles-wrap { min-width: 0; }
+.profiles-table-scroll { overflow-x: auto; border: 1px solid var(--line); border-radius: 8px; }
+.profiles-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 0.8rem;
+  background: #0b0f14;
+}
+.profiles-table th,
+.profiles-table td {
+  padding: 6px 8px;
+  border-bottom: 1px solid #1a222d;
+  text-align: left;
+  white-space: nowrap;
+}
+.profiles-table th { color: var(--muted); font-weight: 500; background: #12171e; }
+.profiles-table input[type="number"],
+.profiles-table input[type="text"],
+.profiles-table input:not([type]) {
+  width: 4.5rem;
+  min-width: 0;
+  padding: 4px 6px;
+}
+.profiles-table .p-label { width: 7rem; }
+.profiles-table .p-emoji { width: 3rem; }
+.profiles-table .p-id { color: #9aa7b5; font-size: 0.72rem; }
+.settings-actions {
+  display: flex;
+  gap: 12px;
+  align-items: center;
+  flex-wrap: wrap;
+  margin-top: 16px;
+  padding-top: 12px;
+  border-top: 1px solid var(--line);
+}
+/* Узкий экран: одна колонка настроек */
+@media (max-width: 900px) {
+  .settings-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
+@media (max-width: 560px) {
+  .settings-grid { grid-template-columns: 1fr; }
+  label.field { grid-template-rows: none; grid-row: auto; display: flex; flex-direction: column; gap: 6px; }
+  label.field > .hint { min-height: 0; }
+}
