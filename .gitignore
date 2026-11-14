@@ -15,3 +15,8 @@ data/scan_metrics/
 .vscode/
 dist/
 *.egg-info/
+
+# Local reference dumps (not part of runtime)
+need_relise/
+OsEngine-master.zip
+OsEngine-master/

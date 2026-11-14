@@ -3,7 +3,8 @@
 Своя платформа под **Impulse LVL** для Bybit: dry-run / demo / live, страница бота с графиком и списком сканируемых инструментов.
 
 Сигнальное ядро — порт логики из `/home/o/platform` (`ImpulseLvl1min*`) и `docs_need_release/1min`.  
-CALL/PUT заменены на **long/short**; выход — SL/TP + `max_hold_bars` (executor live — следующий этап).
+CALL/PUT заменены на **long/short**; выход — SL/TP + `max_hold_bars`.  
+Исполнение: `DryRunExecutor` + **`BybitExecutor`** (Bybit demo и live private API) в `execution/bybit.py`; без ключей `place_market` падает с `RuntimeError`, paper/dry-run ключи не требуют.
 
 ## Быстрый старт
 
@@ -23,28 +24,26 @@ python3 -m venv .venv
 | `/bots` | Список ботов |
 | `/bots/{id}` | Страница бота (настройки с подсказками, скан, сигналы) |
 
-## Возможности v0.1
+## Возможности v0.1+
 
-- Impulse evaluator + LVL (Python)
-- Bybit public REST: klines, tickers, universe top_n
-- SQLite: боты и настройки (режим dry/demo/live, universe whitelist)
-- UI как в platform: главная=график, отдельно боты, у каждого бота своя страница + подробные hint’ы полей
-- Dry-run executor stub
+- Impulse evaluator + LVL (M5/M15/M30 MTF) + signal_timing / prev / live-wick
+- Bybit public REST + WS kline; feather-архив; continuous scan + occupancy/risk
+- Paper lifecycle (SL/TP/max_hold) + DryRun / Bybit demo|live executor
+- SQLite: боты, signals, trades; events ring для UI
+- UI: график + LVL price lines, сигналы/prev, позиции/PnL, настройки, Telegram PNG
+- Backtest closed-only (`POST /api/bots/{id}/backtest`)
+- S15 / PO expiry·payout·OTC — намеренно не портим
 
 ## Структура
 
 ```
 src/impulse_platform/
-  impulse/       # config, evaluator, levels, strategy
-  marketdata/    # Bybit REST + CandleStore
-  execution/     # DryRun (+ Bybit demo/live later)
+  impulse/       # config, evaluator, levels, strategy, live_wick
+  marketdata/    # Bybit REST pool, WS kline, CandleStore, feather archive
+  execution/     # DryRun + BybitExecutor (demo/live)
+  trading/       # PaperEngine (open/settle/risk)
+  notify/        # Telegram + PNG chart
+  scanner.py     # continuous scan + log/events
   api/           # FastAPI
   web/static/    # UI
 ```
-
-## Дальше
-
-1. Фоновый scanner (WS kline + шарды)
-2. Bybit demo/live execution (`api-demo.bybit.com`)
-3. Маркеры LVL-зон на графике
-4. Feather-архив свечей для бэктеста
