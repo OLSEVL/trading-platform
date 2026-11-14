@@ -8,6 +8,38 @@ CALL/PUT заменены на **long/short**; выход — SL/TP + `max_hold_
 
 ## Быстрый старт
 
+### 1. MySQL (вручную)
+
+Боты, signals и trades — в **MySQL**. Приложение **не** создаёт пользователя и **не** создаёт базу: нужен уже существующий MySQL-user и новая БД под эту платформу.
+
+Не используйте Laravel-схему `platform` как `IMPULSE_MYSQL_DATABASE` — там уже есть своя таблица `bots`.
+
+Пример (подставьте своего пользователя, напр. `platform`):
+
+```bash
+# от пользователя с правами CREATE (или через панель хостинга)
+mysql -u root -p -e "
+CREATE DATABASE impulse_trading CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci;
+GRANT ALL PRIVILEGES ON impulse_trading.* TO 'platform'@'localhost';
+GRANT ALL PRIVILEGES ON impulse_trading.* TO 'platform'@'%';
+FLUSH PRIVILEGES;
+"
+```
+
+Затем `.env` (из `.env.example`):
+
+```env
+IMPULSE_MYSQL_HOST=127.0.0.1
+IMPULSE_MYSQL_PORT=3306
+IMPULSE_MYSQL_USER=platform
+IMPULSE_MYSQL_PASSWORD=…          # пароль существующего user
+IMPULSE_MYSQL_DATABASE=impulse_trading
+```
+
+Таблицы `bots` / `signals` / `trades` создаёт `BotsRepository` при старте API (`CREATE TABLE IF NOT EXISTS`).
+
+### 2. Python
+
 ```bash
 cd /home/o/trading-platform
 python3 -m venv .venv
@@ -29,7 +61,7 @@ python3 -m venv .venv
 - Impulse evaluator + LVL (M5/M15/M30 MTF) + signal_timing / prev / live-wick
 - Bybit public REST + WS kline; feather-архив; continuous scan + occupancy/risk
 - Paper lifecycle (SL/TP/max_hold) + DryRun / Bybit demo|live executor
-- SQLite: боты, signals, trades; events ring для UI
+- MySQL: боты, signals, trades; events ring для UI; feather/scan_metrics на диске
 - UI: график + LVL price lines, сигналы/prev, позиции/PnL, настройки, Telegram PNG
 - Backtest closed-only (`POST /api/bots/{id}/backtest`)
 - S15 / PO expiry·payout·OTC — намеренно не портим

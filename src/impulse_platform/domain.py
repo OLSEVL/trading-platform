@@ -67,7 +67,7 @@ class ImpulseSignal(BaseModel):
 
 
 class BotTrade(BaseModel):
-    """Сделка (paper / demo / live) — персист в SQLite."""
+    """Сделка (paper / demo / live) — персист в MySQL (таблица trades)."""
 
     id: str
     bot_id: str
@@ -117,7 +117,7 @@ class BotCredentials(BaseModel):
 
 
 class BotSettings(BaseModel):
-    """Полные настройки бота (хранятся в SQLite JSON)."""
+    """Полные настройки бота (хранятся в MySQL bots.settings_json)."""
 
     name: str = "Impulse Bybit"
     trading_mode: TradingMode = TradingMode.DRY_RUN

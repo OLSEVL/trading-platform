@@ -4,8 +4,6 @@ __pycache__/
 .pytest_cache/
 .mypy_cache/
 .env
-data/*.sqlite
-data/*.db
 data/bybit/
 data/scan_metrics/
 *.feather

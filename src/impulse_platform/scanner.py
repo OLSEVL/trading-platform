@@ -112,7 +112,8 @@ class BotScannerManager:
         self._dry = DryRunExecutor()
         self._paper = PaperEngine(repo, self._dry)
         # Персист метрик круга: после рестарта uvicorn карточка сразу показывает last sec/pps
-        self._metrics_dir = Path(get_settings().db_path).resolve().parent / "scan_metrics"
+        # (data_dir — дисковый каталог; сама БД ботов теперь в MySQL)
+        self._metrics_dir = Path(get_settings().data_dir).resolve() / "scan_metrics"
         self._metrics_dir.mkdir(parents=True, exist_ok=True)
 
     def _executor_for(self, bot) -> Any:

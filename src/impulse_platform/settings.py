@@ -1,25 +1,50 @@
+"""Настройки приложения из env / .env (префикс IMPULSE_)."""
+
 from __future__ import annotations
 
 from pathlib import Path
 
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
+# Корень репозитория (…/trading-platform): parents[0]=impulse_platform, [1]=src, [2]=repo
 ROOT = Path(__file__).resolve().parents[2]
 
 
 class AppSettings(BaseSettings):
+    """Все поля читаются как IMPULSE_<NAME> из окружения или файла .env.
+
+    MySQL: используйте уже существующего пользователя MySQL.
+    Приложение НЕ создаёт ни пользователя, ни базу — только таблицы
+    bots/signals/trades внутри указанной БД после ручного CREATE DATABASE + GRANT.
+    """
+
     model_config = SettingsConfigDict(env_file=".env", env_prefix="IMPULSE_", extra="ignore")
 
-    # 0.0.0.0 — слушать все интерфейсы (LAN: http://192.168.1.139:8090/)
-    # Локально только: IMPULSE_HOST=127.0.0.1
+    # 0.0.0.0 — слушать все интерфейсы (LAN); локально: IMPULSE_HOST=127.0.0.1
     host: str = "0.0.0.0"
     port: int = 8090
-    db_path: str = str(ROOT / "data" / "platform.sqlite")
+
+    # --- MySQL: bots / signals / trades (без хардкода учётных данных) ---
+    # Заполняются только через .env / окружение. Пустые user/database → API не стартует.
+    mysql_host: str = "127.0.0.1"
+    mysql_port: int = 3306
+    mysql_user: str = ""
+    mysql_password: str = ""
+    mysql_database: str = ""
+
+    # Каталог данных на диске (feather-архив рядом, scan_metrics)
+    data_dir: str = str(ROOT / "data")
+
     # Feather-архив свечей (между рестартами и кругами скана)
     candles_dir: str = str(ROOT / "data" / "candles")
     # Сколько баров держим в RAM/feather на символ
     candles_maxlen: int = 2000
 
+    def mysql_configured(self) -> bool:
+        """True, если заданы минимум user + database (пароль может быть пустым у сокет-юзера)."""
+        return bool(self.mysql_user.strip() and self.mysql_database.strip())
+
 
 def get_settings() -> AppSettings:
+    """Фабрика настроек (новый экземпляр — свежие значения env)."""
     return AppSettings()

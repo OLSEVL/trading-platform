@@ -42,7 +42,8 @@ STATIC_DIR = Path(__file__).resolve().parent.parent / "web" / "static"
 async def lifespan(app: FastAPI):
     """Поднимает репозиторий ботов, кэш свечей, feather-архив, REST/WS Bybit."""
     settings = get_settings()
-    repo = BotsRepository(settings.db_path)
+    # MySQL: bots / signals / trades (ключи Bybit — в settings_json.credentials)
+    repo = BotsRepository.from_settings(settings)
     # Пустая БД → создаём первого бота, чтобы UI сразу открывался.
     if not repo.list_bots():
         repo.create(BotSettings(name="Impulse Bybit #1"))
