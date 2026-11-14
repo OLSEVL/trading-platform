@@ -1,4 +1,4 @@
-"""Конфиг Impulse LVL 1m — дефолты как в platform ImpulseLvl1minConfig + профили из 1min/config.py."""
+"""Конфиг Impulse LVL 1m — дефолты как platform ImpulseLvl1minConfig::defaultProfiles()."""
 
 from __future__ import annotations
 
@@ -15,14 +15,18 @@ DEFAULT_TIMEFRAME_SEC = 60
 
 
 def default_profiles() -> list[dict[str, Any]]:
-    """Профили с candle_multipliers (богаче, чем упрощённые PHP defaults)."""
+    """
+    Профили как на старой platform UI: одно candle_count (N) + один multiplier.
+    Evaluator через profile_multipliers() сводит это к {N: multiplier}.
+    """
     return [
         {
             "id": "extra_wl",
             "enabled": True,
             "label": "сильный",
             "emoji": "⚪",
-            "candle_multipliers": {1: 2.5, 2: 3.1, 3: 3.7, 4: 4.3},
+            "candle_count": 3,
+            "multiplier": 4.75,
             "filter_enabled": True,
         },
         {
@@ -30,7 +34,8 @@ def default_profiles() -> list[dict[str, Any]]:
             "enabled": True,
             "label": "обычный",
             "emoji": "🟢",
-            "candle_multipliers": {2: 2.9, 3: 3.4, 4: 3.9},
+            "candle_count": 1,
+            "multiplier": 3.50,
             "filter_enabled": True,
         },
         {
@@ -38,7 +43,8 @@ def default_profiles() -> list[dict[str, Any]]:
             "enabled": True,
             "label": "частый",
             "emoji": "🟡",
-            "candle_multipliers": {2: 2.7, 3: 3.1, 4: 3.5},
+            "candle_count": 3,
+            "multiplier": 4.25,
             "filter_enabled": True,
         },
         {
@@ -46,16 +52,9 @@ def default_profiles() -> list[dict[str, Any]]:
             "enabled": True,
             "label": "мягкий",
             "emoji": "🟣",
-            "candle_multipliers": {2: 2.5, 3: 2.8, 4: 3.1},
+            "candle_count": 1,
+            "multiplier": 3.00,
             "filter_enabled": True,
-        },
-        {
-            "id": "structure_no_lvl",
-            "enabled": True,
-            "label": "без LVL",
-            "emoji": "🟤",
-            "candle_multipliers": {1: 2.7, 2: 3.3, 3: 3.9, 4: 4.5},
-            "filter_enabled": False,
         },
     ]
 
@@ -102,6 +101,17 @@ def default_impulse_config() -> dict[str, Any]:
         "max_enabled": True,
         "max_only_longest": True,
         "overlay_forming_htf": True,
+        # live = формирующаяся свеча; closed = только закрытые (как бэктест)
+        "signal_timing": "live",
+        "eval_prev_candle": True,
+        "live_candle_wick_signals": False,
+        "send_all_bar_alerts": True,
+        "occupancy_blocks_alerts": False,
+        "occupancy_blocks_paper": True,
+        "occupancy_scope": "instrument",  # instrument | bot
+        "paper_prefer_live": True,
+        "scan_interval_sec": 2,
+        "min_confidence": 0.0,
         "history_period": DEFAULT_HISTORY_BARS,
         "trim_low_count": TRIM_LOW_COUNT,
         "trim_high_count": TRIM_HIGH_COUNT,
@@ -195,6 +205,44 @@ def profile_multipliers(profile: dict[str, Any]) -> dict[int, float]:
     mult = float(profile.get("multiplier") or 3.0)
     out[count] = mult
     return out
+
+
+def profile_live_priority(config: dict[str, Any], profile_id: str) -> int:
+    """Меньше = важнее (как platform profileLivePriority). По умолчанию — индекс в списке."""
+    profiles = config.get("profiles") or default_profiles()
+    for i, p in enumerate(profiles):
+        if str(p.get("id")) != str(profile_id):
+            continue
+        if p.get("live_priority") is not None and p.get("live_priority") != "":
+            return int(p["live_priority"])
+        return i
+    return 999
+
+
+def mtf_take_map(config: dict[str, Any] | None = None) -> dict[int, int]:
+    """Сколько баров HTF грузить для LVL (M1-бот: M5/M15/M30). Без S15."""
+    cfg = config or {}
+    return {
+        5: max(20, min(300, int(cfg.get("m5_take") or 80))),
+        15: max(20, min(300, int(cfg.get("m15_take") or 60))),
+        30: max(10, min(200, int(cfg.get("m30_take") or 40))),
+    }
+
+
+def scan_interval_sec(config: dict[str, Any] | None = None) -> int:
+    cfg = config or {}
+    raw = int(cfg.get("scan_interval_sec") or 2)
+    return max(1, min(60, raw))
+
+
+def signal_timing(config: dict[str, Any] | None = None) -> str:
+    raw = str((config or {}).get("signal_timing") or "live").strip().lower()
+    return "closed" if raw == "closed" else "live"
+
+
+def occupancy_scope(config: dict[str, Any] | None = None) -> str:
+    raw = str((config or {}).get("occupancy_scope") or "instrument").strip().lower()
+    return "bot" if raw == "bot" else "instrument"
 
 
 def default_emoji_for_profile_id(profile_id: str) -> str:

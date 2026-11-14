@@ -45,7 +45,8 @@ window.IMPULSE_FIELD_HINTS = {
   max_hold_bars:
     "Принудительный выход через N баров сигнального ТФ (на 1m это N минут). Аналог «экспирации» с Pocket Options, чтобы скальп не зависал.",
   scan_workers:
-    "Сколько параллельных воркеров обходят пары внутри круга скана (как SSID/шарды в platform). 1 = по очереди, 4–6 — быстрее на большом universe.",
+    "Сколько параллельных воркеров обходят пары внутри круга скана (как SSID/шарды в platform). " +
+    "1 = по очереди; 8–16 — быстрее на all_linear. HTTP-пул Bybit + feather/WS снижают стоимость круга 2+.",
   import_platform:
     "Список Impulse-ботов из /home/o/platform (MySQL). Обычно #47 Impulse LVL 1min, #49 S15.",
   import_json:
@@ -62,8 +63,19 @@ window.IMPULSE_FIELD_HINTS = {
   m5_take: "Сколько баров M5 учитывать при LVL/агрегации.",
   m15_take: "Сколько баров M15 учитывать при LVL.",
   m30_take: "Сколько баров M30 учитывать при LVL.",
+  scan_interval_sec: "Пауза между кругами скана (секунды).",
+  signal_timing: "live — оценка формирующейся свечи; closed — только закрытые бары.",
+  eval_prev_candle: "После закрытия бара ещё раз оценить его как prev-хит.",
+  live_candle_wick_signals: "Мера импульса по фитилю от open (не по телу close−open).",
+  send_all_bar_alerts: "Слать все совпавшие MAX+профили, не только первый paper-хит.",
+  occupancy_blocks_paper: "Не открывать новую paper-сделку, пока занят инструмент/бот.",
+  occupancy_blocks_alerts: "Не слать алерты при открытой позиции (по scope).",
+  occupancy_scope: "instrument — блок только этой пары; bot — любая открытая по боту.",
+  min_confidence: "Минимальная confidence 0..1 для алерта/paper (depth→confidence).",
+  telegram_enabled: "Отправлять HIT в Telegram (token + chat id).",
   profiles:
-    "Профили импульса: On — участвует в скане; LVL — требовать уровень для профиля; ×1…×4 — множители тела к trim-mean по длине серии.",
+    "Каждый профиль — отдельный порог импульса (как на platform). On включает профиль; LVL требует касание уровня; " +
+    "Свечей (N) — длина одноцветной серии 1–8; Множитель — порог суммы тел этой серии к trim-mean.",
 };
 
 window.impulseHint = function impulseHint(key) {

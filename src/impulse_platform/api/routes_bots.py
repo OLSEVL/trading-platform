@@ -7,8 +7,9 @@ from typing import Any
 from fastapi import APIRouter, HTTPException, Request
 
 from impulse_platform.domain import BotRecord, BotSettings, ImpulseSignal
+from impulse_platform.impulse import config as cfg
 from impulse_platform.impulse.config import merge_impulse_config
-from impulse_platform.impulse.strategy import analyze_bar
+from impulse_platform.impulse.strategy import analyze_symbol
 from impulse_platform.platform_import import (
     apply_platform_config_to_settings,
     apply_raw_impulse_json,
@@ -229,10 +230,7 @@ def bot_log(bot_id: str, request: Request, after: int = 0, limit: int = 200) -> 
 
 @router.post("/bots/{bot_id}/scan-once")
 def scan_once(bot_id: str, request: Request, payload: dict[str, Any] | None = None) -> dict[str, Any]:
-    """
-    Разовый прогон Impulse по символу (или selected_symbol):
-    тянет свечи Bybit → store → analyze_bar → recent_signals.
-    """
+    """Разовый прогон Impulse (с MTF + analyze_symbol) → recent_signals."""
     bot = _repo(request).get(bot_id)
     if bot is None:
         raise HTTPException(404, "bot not found")
@@ -252,8 +250,7 @@ def scan_once(bot_id: str, request: Request, payload: dict[str, Any] | None = No
         raise HTTPException(400, "not enough candles")
 
     closed = [c.model_dump() for c in series[:-1]]
-    eval_candle = series[-1].model_dump()
-    # HTF из M1 через overlay внутри levels при пустом mtf
+    partial = series[-1].model_dump()
     impulse_cfg = merge_impulse_config(
         {
             **bot.settings.impulse,
@@ -262,14 +259,15 @@ def scan_once(bot_id: str, request: Request, payload: dict[str, Any] | None = No
             "max_enabled": bot.settings.max_enabled,
         }
     )
-    hits = analyze_bar(symbol, closed, eval_candle, impulse_cfg, mtf={}, all_hits=True)
-    assert isinstance(hits, list)
-    for hit in hits:
-        assert isinstance(hit, ImpulseSignal)
-        _repo(request).append_signal(bot_id, hit)
-
-    # Пишем в тот же живой лог, что и continuous-scan
+    # MTF через scanner helper, если доступен
     sc = _scanner(request)
+    mtf = sc._load_mtf(symbol, impulse_cfg) if hasattr(sc, "_load_mtf") else {}
+    result = analyze_symbol(symbol, closed, partial, impulse_cfg, mtf=mtf, bot_id=bot_id)
+    hits: list[ImpulseSignal] = list(result.get("alerts") or [])
+    for hit in hits:
+        _repo(request).append_signal(bot_id, hit)
+        sc.events.publish(bot_id, "signal", hit.model_dump())
+
     if hits:
         for hit in hits:
             sc.log(
@@ -284,7 +282,102 @@ def scan_once(bot_id: str, request: Request, payload: dict[str, Any] | None = No
     return {
         "symbol": symbol,
         "candles": len(series),
-        "eval_time": eval_candle["time"],
+        "eval_time": partial["time"],
         "signals": [h.model_dump() for h in hits],
+        "paper": result.get("paper").model_dump() if result.get("paper") else None,
         "bot": bot.model_dump() if bot else None,
+    }
+
+
+@router.get("/bots/{bot_id}/trades")
+def list_trades(
+    bot_id: str,
+    request: Request,
+    status: str | None = None,
+    limit: int = 100,
+) -> dict[str, Any]:
+    bot = _repo(request).get(bot_id)
+    if bot is None:
+        raise HTTPException(404, "bot not found")
+    trades = _repo(request).list_trades(bot_id, status=status, limit=limit)
+    open_pnl = sum(float(t.pnl_usdt or 0) for t in trades if t.status == "closed")
+    return {
+        "trades": [t.model_dump() for t in trades],
+        "open_count": sum(1 for t in trades if t.status == "open"),
+        "closed_pnl_shown": round(open_pnl, 4),
+        "daily_pnl": _repo(request).daily_realized_pnl(bot_id),
+    }
+
+
+@router.get("/bots/{bot_id}/events")
+def bot_events(bot_id: str, request: Request, after: int = 0, limit: int = 100) -> dict[str, Any]:
+    """Live push ring (signal / trade_open / trade_close) — UI polling как WS-замена."""
+    bot = _repo(request).get(bot_id)
+    if bot is None:
+        raise HTTPException(404, "bot not found")
+    items = request.app.state.events.since(bot_id, after=after, limit=limit)
+    next_seq = items[-1]["seq"] if items else after
+    return {"items": items, "next": next_seq}
+
+
+@router.get("/bots/{bot_id}/signals")
+def list_signals(bot_id: str, request: Request, limit: int = 200) -> dict[str, Any]:
+    bot = _repo(request).get(bot_id)
+    if bot is None:
+        raise HTTPException(404, "bot not found")
+    rows = _repo(request).list_signals(bot_id, limit=limit)
+    return {"signals": [s.model_dump() for s in rows]}
+
+
+@router.post("/bots/{bot_id}/backtest")
+def backtest_bot(bot_id: str, request: Request, payload: dict[str, Any] | None = None) -> dict[str, Any]:
+    """
+    Простой бэктест: closed-only проход по истории selected_symbol (feather/REST).
+    Не PO-expiry — только Impulse hits + paper open/close по SL/TP/max_hold.
+    """
+    from impulse_platform.trading.paper import PaperEngine
+    from impulse_platform.execution.dry_run import DryRunExecutor
+
+    bot = _repo(request).get(bot_id)
+    if bot is None:
+        raise HTTPException(404, "bot not found")
+    payload = payload or {}
+    symbol = str(payload.get("symbol") or bot.selected_symbol or "").upper()
+    if not symbol:
+        raise HTTPException(400, "no symbol")
+    limit = int(payload.get("limit") or bot.settings.impulse.get("count") or 400)
+    series = _bybit(request).fetch_klines(symbol, interval=bot.settings.timeframe, limit=limit)
+    if len(series) < 80:
+        raise HTTPException(400, "not enough candles")
+
+    impulse_cfg = merge_impulse_config(
+        {
+            **bot.settings.impulse,
+            "entry_side_mode": bot.settings.entry_side_mode.value,
+            "lvl_filter": bot.settings.lvl_filter,
+            "max_enabled": bot.settings.max_enabled,
+            "signal_timing": "closed",
+            "eval_prev_candle": False,
+            "live_candle_wick_signals": False,
+        }
+    )
+    sc = _scanner(request)
+    mtf_takes = cfg.mtf_take_map(impulse_cfg)
+    # Упрощённый MTF: агрегируем из M1-истории через store если есть
+    mtf = sc._load_mtf(symbol, impulse_cfg) if hasattr(sc, "_load_mtf") else {}
+
+    hits_n = 0
+    rows = [c.model_dump() for c in series]
+    for i in range(cfg.history_period(impulse_cfg) + 1, len(rows)):
+        closed = rows[:i]
+        # closed-only: partial=None → analyze на последнем закрытом
+        result = analyze_symbol(symbol, closed, None, impulse_cfg, mtf=mtf, bot_id=bot_id)
+        hits_n += len(result.get("alerts") or [])
+
+    return {
+        "symbol": symbol,
+        "bars": len(rows),
+        "hits": hits_n,
+        "note": "closed-only replay; paper fills не пишутся в БД (read-only count)",
+        "mtf_keys": list(mtf_takes.keys()),
     }

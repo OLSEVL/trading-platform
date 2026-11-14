@@ -29,6 +29,15 @@ IMPULSE_KEYS = {
     "max_only_longest",
     "overlay_forming_htf",
     "eval_prev_candle",
+    "signal_timing",
+    "live_candle_wick_signals",
+    "send_all_bar_alerts",
+    "occupancy_blocks_alerts",
+    "occupancy_blocks_paper",
+    "occupancy_scope",
+    "paper_prefer_live",
+    "scan_interval_sec",
+    "min_confidence",
     "level_settings",
     "m1_take",
     "m5_take",
@@ -120,7 +129,7 @@ echo json_encode([
 def extract_impulse_dict(platform_config: dict[str, Any]) -> dict[str, Any]:
     """Вырезать алгоритм Impulse; нормализовать через merge_impulse_config."""
     raw = {k: platform_config[k] for k in IMPULSE_KEYS if k in platform_config}
-    # Профили: оставить как есть (candle_multipliers уже поддерживаются).
+    # Профили: candle_count+multiplier или candle_multipliers — оба читает profile_multipliers().
     return merge_impulse_config(raw)
 
 

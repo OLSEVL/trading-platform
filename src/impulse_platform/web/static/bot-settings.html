@@ -21,6 +21,7 @@
     </div>
     <div class="row">
       <a class="btn secondary" id="link-bot" href="#">← К боту</a>
+      <a class="btn secondary" id="link-log" href="#">Лог скана</a>
     </div>
   </header>
 
@@ -104,8 +105,90 @@
           </label>
           <label class="field">
             <span class="field-label">Scan workers</span>
-            <input type="number" id="f-workers" min="1" max="12" />
+            <input type="number" id="f-workers" min="1" max="16" />
             <span class="hint" data-hint="scan_workers"></span>
+          </label>
+          <label class="field">
+            <span class="field-label">Scan interval (сек)</span>
+            <input type="number" id="f-scan-iv" min="1" max="60" />
+            <span class="hint" data-hint="scan_interval_sec"></span>
+          </label>
+          <label class="field">
+            <span class="field-label">Signal timing</span>
+            <select id="f-timing">
+              <option value="live">live — формирующаяся</option>
+              <option value="closed">closed — только закрытые</option>
+            </select>
+            <span class="hint" data-hint="signal_timing"></span>
+          </label>
+          <label class="field">
+            <span class="field-label">Eval prev candle</span>
+            <select id="f-eval-prev">
+              <option value="1">да</option>
+              <option value="0">нет</option>
+            </select>
+            <span class="hint" data-hint="eval_prev_candle"></span>
+          </label>
+          <label class="field">
+            <span class="field-label">Live wick signals</span>
+            <select id="f-wick">
+              <option value="0">выкл</option>
+              <option value="1">вкл</option>
+            </select>
+            <span class="hint" data-hint="live_candle_wick_signals"></span>
+          </label>
+          <label class="field">
+            <span class="field-label">Send all bar alerts</span>
+            <select id="f-send-all">
+              <option value="1">да — MAX+профили</option>
+              <option value="0">нет — только paper</option>
+            </select>
+            <span class="hint" data-hint="send_all_bar_alerts"></span>
+          </label>
+          <label class="field">
+            <span class="field-label">Occupancy blocks paper</span>
+            <select id="f-occ-paper">
+              <option value="1">да</option>
+              <option value="0">нет</option>
+            </select>
+            <span class="hint" data-hint="occupancy_blocks_paper"></span>
+          </label>
+          <label class="field">
+            <span class="field-label">Occupancy blocks alerts</span>
+            <select id="f-occ-alerts">
+              <option value="0">нет</option>
+              <option value="1">да</option>
+            </select>
+            <span class="hint" data-hint="occupancy_blocks_alerts"></span>
+          </label>
+          <label class="field">
+            <span class="field-label">Occupancy scope</span>
+            <select id="f-occ-scope">
+              <option value="instrument">instrument</option>
+              <option value="bot">bot</option>
+            </select>
+            <span class="hint" data-hint="occupancy_scope"></span>
+          </label>
+          <label class="field">
+            <span class="field-label">Min confidence</span>
+            <input type="number" id="f-min-conf" min="0" max="1" step="0.05" />
+            <span class="hint" data-hint="min_confidence"></span>
+          </label>
+          <label class="field">
+            <span class="field-label">Telegram enabled</span>
+            <select id="f-tg-on">
+              <option value="0">выкл</option>
+              <option value="1">вкл</option>
+            </select>
+            <span class="hint" data-hint="telegram_enabled"></span>
+          </label>
+          <label class="field">
+            <span class="field-label">Telegram bot token</span>
+            <input type="password" id="f-tg-token" autocomplete="off" />
+          </label>
+          <label class="field">
+            <span class="field-label">Telegram chat id</span>
+            <input type="text" id="f-tg-chat" />
           </label>
 
           <h2 class="settings-section-title">Impulse (алгоритм)</h2>
@@ -180,19 +263,26 @@
           <h2 class="settings-section-title">Профили Impulse</h2>
           <div class="field-span profiles-wrap">
             <p class="hint" style="margin-bottom:8px" data-hint="profiles"></p>
+            <!-- Расшифровка колонок таблицы профилей -->
+            <ul class="profiles-legend">
+              <li><b>On</b> — профиль включён в скан (если выкл., сигналы этого профиля не ищутся).</li>
+              <li><b>LVL</b> — для этого профиля нужен фильтр уровня: импульс засчитывается только при касании зоны LVL.</li>
+              <li><b>Emoji / Label / Id</b> — значок, подпись в UI и технический ключ профиля.</li>
+              <!-- Как на platform: одно N + один множитель к trim-mean -->
+              <li><b>Свечей (N)</b> — длина одноцветной серии (1–8), для которой считается порог.</li>
+              <li><b>Множитель</b> — во сколько раз сумма тел серии из N свечей должна превысить trim-mean.</li>
+            </ul>
             <div class="profiles-table-scroll">
               <table class="profiles-table" id="profiles-table">
                 <thead>
                   <tr>
-                    <th>On</th>
-                    <th>LVL</th>
-                    <th>Emoji</th>
-                    <th>Label</th>
-                    <th>Id</th>
-                    <th>×1</th>
-                    <th>×2</th>
-                    <th>×3</th>
-                    <th>×4</th>
+                    <th title="Профиль участвует в скане">On</th>
+                    <th title="Требовать касание LVL-зоны для этого профиля">LVL</th>
+                    <th title="Значок в сигналах и логе">Emoji</th>
+                    <th title="Подпись профиля в UI">Label</th>
+                    <th title="Технический id в конфиге">Id</th>
+                    <th title="Длина серии одноцветных свечей (1–8)">Свечей (N)</th>
+                    <th title="Множитель суммы тел серии к trim-mean">Множитель</th>
                   </tr>
                 </thead>
                 <tbody id="profiles-body"></tbody>

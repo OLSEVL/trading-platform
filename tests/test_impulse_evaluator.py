@@ -48,12 +48,12 @@ def test_profile_without_lvl_returns_long_on_impulse():
     closed = history(120, 0.0010)
     impulse = bull(120, 0.0040, 0.0002)
     cfg = merge_impulse_config({"lvl_filter": False, "max_enabled": False})
-    # PHP default profiles used multiplier 3.5 on 1 candle for "extra" —
-    # наши профили из 1min/config: extra_wl has 1:2.5 → 0.004/0.001=4 >= 2.5
+    # Platform defaults: extra N=1×3.5, structure N=1×3.0 → 0.004/0.001=4 проходит оба
     sig = analyze_bar("BTCUSDT", closed, impulse, cfg)
     assert sig is not None
     assert sig.side == "long"
-    assert sig.strategy_id in {"extra", "extra_wl", "structure_no_lvl"}
+    # Порядок профилей: extra_wl (N=3) может сработать раньше extra/structure (N=1)
+    assert sig.strategy_id in {"extra", "structure", "extra_wl"}
 
 
 def test_entry_side_bounce_returns_short_on_bull():

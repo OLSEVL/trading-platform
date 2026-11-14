@@ -18,6 +18,7 @@
   let volumeSeries = null; // объём под свечами
   let historyCount = 0;
   let lastOhlc = null; // запасной тултип, когда курсор не на свече
+  let indLayer = null; // OsEngine + TV SMC overlays (chart-indicators.js)
 
   const $ = (id) => document.getElementById(id);
 
@@ -40,7 +41,10 @@
     onStatus: (st) => {
       const tf = $("tf-select").value;
       if (!selected) return;
-      $("chart-meta").textContent = `${historyCount} bars · ${tf}m · ${st}`;
+      // Сохраняем хвост «· ind …» от слоя индикаторов, если он уже был
+      const prev = $("chart-meta").textContent || "";
+      const indTail = prev.includes(" · ind ") ? prev.slice(prev.indexOf(" · ind ")) : "";
+      $("chart-meta").textContent = `${historyCount} bars · ${tf}m · ${st}${indTail}`;
     },
   });
 
@@ -206,6 +210,20 @@
       const el = $("chart");
       chart.applyOptions({ width: el.clientWidth, height: el.clientHeight || 480 });
     }).observe($("chart"));
+
+    // Слой индикаторов: модалка OsEngine-style + REST /api/market/indicators
+    if (window.ImpulseChartIndicators && !indLayer) {
+      indLayer = window.ImpulseChartIndicators.create({
+        chart,
+        getCandleSeries: () => candleSeries,
+        getChartEl: () => $("chart"),
+        storageKey: "impulse_dash_indicators",
+        onStatus: (st) => {
+          const meta = $("chart-meta");
+          if (meta && selected) meta.textContent = `${meta.textContent.split(" · ind")[0]} · ${st}`;
+        },
+      });
+    }
   }
 
   function renderList() {
@@ -215,9 +233,13 @@
       .map((t) => {
         const active = t.symbol === selected ? "active" : "";
         const turn = (t.turnover24h / 1e6).toFixed(1);
-        return `<div class="sym ${active}" data-sym="${t.symbol}">
-          <div>${t.symbol}</div>
-          <div class="muted" style="font-size:0.75rem">${turn}M · ${t.last_price}</div>
+        const pcnt = Number(t.price24h_pcnt || 0) * 100;
+        const pcntCls = pcnt >= 0 ? "pcnt-up" : "pcnt-down";
+        const pcntTxt = `${pcnt >= 0 ? "+" : ""}${pcnt.toFixed(2)}%`;
+        // Одна строка: SYMBOL (оборот, цена, %)
+        return `<div class="sym ${active}" data-sym="${t.symbol}" title="${t.symbol}">
+          <span class="sym-name">${t.symbol}</span>
+          <span class="sym-meta">(${turn}M, ${t.last_price}, <span class="${pcntCls}">${pcntTxt}</span>)</span>
         </div>`;
       })
       .join("");
@@ -277,6 +299,8 @@
     $("chart-meta").textContent = `${historyCount} bars · ${tf}m · REST ${loadMs}ms`;
     // Онлайн: public Bybit WS дописывает текущий бар
     live.subscribe(symbol, tf);
+    // Пересчёт выбранных индикаторов по той же истории
+    if (indLayer) indLayer.reload(symbol, tf).catch(() => {});
 
     try {
       localStorage.setItem("impulse_dash_symbol", symbol);
@@ -301,6 +325,14 @@
   $("tf-select").onchange = () => {
     if (selected) loadSymbol(selected).catch((e) => alert(e.message));
   };
+  // Модалка «Добавить индикатор» (как OsEngine IndicatorCreateUi)
+  const btnInd = $("btn-ind");
+  if (btnInd) {
+    btnInd.onclick = () => {
+      ensureChart();
+      if (indLayer) indLayer.openModal();
+    };
+  }
 
   window.addEventListener("beforeunload", () => live.unsubscribe());
 

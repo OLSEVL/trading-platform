@@ -1,14 +1,15 @@
 <!DOCTYPE html>
-<!-- Рабочая страница бота (/bots/{id}): universe, скан, сигналы, мини-график, живой лог. -->
+<!-- Рабочая страница бота (/bots/{id}): universe, скан, сигналы, график. Лог — /bots/{id}/log. -->
 <html lang="ru">
 <head>
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1" />
   <title>Bot · Impulse</title>
-  <link rel="stylesheet" href="/static/app.css" />
+  <link rel="stylesheet" href="/static/app.css?v=indhelp3" />
   <script src="https://unpkg.com/lightweight-charts@4.2.0/dist/lightweight-charts.standalone.production.js"></script>
 </head>
-<body>
+<!-- page-bot: flex 100vh как page-dashboard — график тянется по высоте, не фикс 480px -->
+<body class="page-bot">
   <header class="top">
     <div class="row">
       <div class="brand">Impulse Platform</div>
@@ -19,6 +20,7 @@
       <span class="pill" id="bot-status">stopped</span>
     </div>
     <div class="row">
+      <a class="btn secondary" id="link-log" href="#">Лог скана</a>
       <a class="btn secondary" id="link-settings" href="#">Настройки</a>
       <button class="btn secondary" id="btn-universe" type="button">Обновить universe</button>
       <button class="btn secondary" id="btn-scan" type="button">Scan once</button>
@@ -28,70 +30,74 @@
   </header>
 
   <main class="wrap bot-page">
-    <!-- Сверху: пары / график / сигналы; лог и метрики круга — под графиком -->
+    <!-- Пары / график / сигналы на всю высоту; лог и круг — на /bots/{id}/log -->
     <div class="bot-layout">
-      <section class="panel">
-        <h2>Сканируемые</h2>
-        <p class="hint">Клик — график пары.</p>
+      <section class="panel bot-side-panel">
+        <!-- Как .dash-aside-head на главной: заголовок + Обновить + фильтр -->
+        <div class="bot-aside-head">
+          <div class="row between">
+            <h2>Сканируемые</h2>
+            <button class="btn secondary" id="btn-refresh-tickers" type="button" title="Обновить цены/оборот">Обновить</button>
+          </div>
+          <label class="field">
+            Фильтр
+            <input id="sym-filter" placeholder="Поиск инструмента…" autocomplete="off" />
+          </label>
+          <p class="hint">Клик — график пары. Две строки: имя · (оборот, цена, %).</p>
+        </div>
         <div id="symbols" class="side-list"></div>
       </section>
-      <section class="panel chart-panel">
-        <div class="row between" style="margin-bottom:8px">
-          <h2 id="chart-title">Chart</h2>
-          <span class="muted" id="chart-meta">—</span>
-        </div>
-        <div id="chart"></div>
-      </section>
-      <section class="panel">
-        <h2>Сигналы</h2>
-        <p class="hint">Impulse-хиты. Клик — пара на графике.</p>
-        <div id="signals" class="signals"></div>
-      </section>
-    </div>
-
-    <div class="bot-log-row">
-      <section class="panel bot-log-panel">
-        <div class="row between bot-log-head">
-          <h2>Лог скана</h2>
-          <div class="row" style="gap:10px">
-            <span class="muted" id="log-meta">—</span>
-            <button type="button" class="btn secondary" id="btn-log-clear" title="Очистить только локальный вид">Очистить вид</button>
+      <!-- Центр: тот же паттерн, что .dash-chart на главной (toolbar + OHLC + canvas) -->
+      <section class="panel chart-panel bot-chart-panel">
+        <div class="bot-chart-toolbar row between">
+          <div class="row" style="gap:14px;align-items:baseline;min-width:0;flex:1">
+            <h2 id="chart-title">Chart</h2>
+            <div id="chart-ohlc" class="chart-ohlc" aria-live="polite"></div>
+          </div>
+          <div class="row" style="gap:10px;align-items:center">
+            <!--
+              Таймфрейм ГРАФИКА (не сигнал бота).
+              Только интервалы с Bybit public WS kline.
+            -->
+            <label class="chart-tf-label" for="chart-tf">
+              ТФ
+              <select id="chart-tf" title="Таймфрейм свечей графика (Bybit WS kline)">
+                <option value="1" selected>1m</option>
+                <option value="3">3m</option>
+                <option value="5">5m</option>
+                <option value="15">15m</option>
+                <option value="30">30m</option>
+                <option value="60">1h</option>
+                <option value="120">2h</option>
+                <option value="240">4h</option>
+                <option value="360">6h</option>
+                <option value="720">12h</option>
+                <option value="D">1D</option>
+                <option value="W">1W</option>
+                <option value="M">1M</option>
+              </select>
+            </label>
+            <button class="btn secondary" id="btn-ind" type="button" title="Добавить индикатор (OsEngine)">Индикаторы</button>
+            <span class="muted" id="chart-meta">—</span>
           </div>
         </div>
-        <div id="bot-log" class="bot-log" aria-live="polite"></div>
+        <div id="ind-active-bar" class="ind-active-bar" hidden></div>
+        <div id="chart" class="dash-chart-canvas"></div>
       </section>
-      <aside class="panel bot-round-stats" aria-label="Время круга скана">
-        <h2>Круг скана</h2>
-        <p class="hint" id="stat-round-hint">Последний полный обход universe</p>
-        <div class="round-stat">
-          <span class="round-stat-label">Время круга</span>
-          <span class="round-stat-value" id="stat-round-sec">—</span>
-        </div>
-        <div class="round-stat">
-          <span class="round-stat-label">Bybit linear</span>
-          <span class="round-stat-value" id="stat-bybit-total">—</span>
-        </div>
-        <div class="round-stat">
-          <span class="round-stat-label">В скане (юниверс)</span>
-          <span class="round-stat-value" id="stat-round-pairs">—</span>
-        </div>
-        <div class="round-stat">
-          <span class="round-stat-label">Обработано</span>
-          <span class="round-stat-value" id="stat-round-done">—</span>
-        </div>
-        <div class="round-stat">
-          <span class="round-stat-label">Пар / сек</span>
-          <span class="round-stat-value" id="stat-round-pps">—</span>
-        </div>
-        <div class="round-stat">
-          <span class="round-stat-label">Номер круга</span>
-          <span class="round-stat-value" id="stat-round-no">—</span>
-        </div>
-      </aside>
+      <section class="panel bot-side-panel">
+        <h2>Сигналы</h2>
+        <p class="hint">Impulse-хиты. Клик — пара на графике. Prev = повтор закрытого бара.</p>
+        <div id="signals" class="signals"></div>
+        <h2 style="margin-top:12px">Позиции</h2>
+        <p class="hint" id="positions-meta">PnL / open</p>
+        <div id="positions" class="signals"></div>
+      </section>
     </div>
   </main>
   <script src="/static/nav.js"></script>
   <script src="/static/live-kline.js"></script>
+  <script src="/static/indicator-help.js?v=help2"></script>
+  <script src="/static/chart-indicators.js?v=indfin1"></script>
   <script src="/static/bot.js"></script>
 </body>
 </html>

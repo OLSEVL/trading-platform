@@ -19,6 +19,7 @@
   $("link-bot").href = botHref;
   $("link-bot-bottom").href = botHref;
   $("bot-name-link").href = botHref;
+  if ($("link-log")) $("link-log").href = `/bots/${botId}/log`;
 
   document.querySelectorAll("[data-hint]").forEach((el) => {
     el.textContent = window.impulseHint(el.getAttribute("data-hint"));
@@ -34,13 +35,27 @@
     return (b && b.settings && b.settings.impulse) || {};
   }
 
-  function multOf(p, n) {
+  /**
+   * Нормализация профиля к формату platform: candle_count + multiplier.
+   * Старые боты с матрицей candle_multipliers → берём наибольший N (как PHP array_key_last).
+   */
+  function countMultOf(p) {
+    if (p.candle_count != null && p.multiplier != null && p.multiplier !== "") {
+      const count = Math.max(1, Math.min(8, Number(p.candle_count) || 1));
+      const mult = Number(p.multiplier);
+      if (Number.isFinite(mult) && mult > 0) return { count, mult };
+    }
     const m = p.candle_multipliers || {};
-    const v = m[n] ?? m[String(n)];
-    if (v != null && v !== "") return Number(v);
-    // legacy: один multiplier на candle_count
-    if (Number(p.candle_count) === n && p.multiplier != null) return Number(p.multiplier);
-    return "";
+    const keys = Object.keys(m)
+      .map((k) => Number(k))
+      .filter((n) => Number.isFinite(n) && n >= 1 && n <= 8)
+      .sort((a, b) => a - b);
+    if (keys.length) {
+      const n = keys[keys.length - 1];
+      const mult = Number(m[n] ?? m[String(n)]);
+      return { count: n, mult: Number.isFinite(mult) && mult > 0 ? mult : 3 };
+    }
+    return { count: 1, mult: 3 };
   }
 
   function renderProfiles() {
@@ -48,16 +63,15 @@
     body.innerHTML = profiles
       .map((p, i) => {
         const id = p.id || `profile_${i}`;
+        const cm = countMultOf(p);
         return `<tr data-idx="${i}">
           <td><input type="checkbox" class="p-en" ${p.enabled !== false ? "checked" : ""} /></td>
           <td><input type="checkbox" class="p-lvl" ${p.filter_enabled !== false ? "checked" : ""} title="LVL filter для профиля" /></td>
           <td><input class="p-emoji" value="${escapeAttr(p.emoji || "")}" maxlength="8" /></td>
           <td><input class="p-label" value="${escapeAttr(p.label || "")}" maxlength="32" /></td>
           <td><code class="p-id">${escapeHtml(id)}</code></td>
-          <td><input type="number" class="p-m1" step="0.01" min="0" value="${multOf(p, 1)}" /></td>
-          <td><input type="number" class="p-m2" step="0.01" min="0" value="${multOf(p, 2)}" /></td>
-          <td><input type="number" class="p-m3" step="0.01" min="0" value="${multOf(p, 3)}" /></td>
-          <td><input type="number" class="p-m4" step="0.01" min="0" value="${multOf(p, 4)}" /></td>
+          <td><input type="number" class="p-count" min="1" max="8" step="1" value="${cm.count}" title="Свечей (N)" /></td>
+          <td><input type="number" class="p-mult" min="0.5" max="20" step="0.01" value="${cm.mult}" title="Множитель к mean" /></td>
         </tr>`;
       })
       .join("");
@@ -68,21 +82,23 @@
     return rows.map((tr, i) => {
       const base = profiles[i] || {};
       const id = base.id || `profile_${i}`;
-      const multipliers = {};
-      [1, 2, 3, 4].forEach((n) => {
-        const raw = tr.querySelector(`.p-m${n}`).value;
-        if (raw !== "" && Number.isFinite(Number(raw)) && Number(raw) > 0) {
-          multipliers[n] = Number(raw);
-        }
-      });
+      let count = Math.round(Number(tr.querySelector(".p-count").value));
+      if (!Number.isFinite(count)) count = 1;
+      count = Math.max(1, Math.min(8, count));
+      let mult = Number(tr.querySelector(".p-mult").value);
+      if (!Number.isFinite(mult) || mult < 0.5) mult = 3;
+      mult = Math.max(0.5, Math.min(20, mult));
+      // Пишем только candle_count + multiplier (без матрицы ×1…×4)
+      const { candle_multipliers: _drop, ...rest } = base;
       return {
-        ...base,
+        ...rest,
         id,
         enabled: tr.querySelector(".p-en").checked,
         filter_enabled: tr.querySelector(".p-lvl").checked,
         emoji: tr.querySelector(".p-emoji").value,
         label: tr.querySelector(".p-label").value,
-        candle_multipliers: multipliers,
+        candle_count: count,
+        multiplier: mult,
       };
     });
   }
@@ -110,6 +126,18 @@
     $("f-m5").value = imp.m5_take ?? 80;
     $("f-m15").value = imp.m15_take ?? 60;
     $("f-m30").value = imp.m30_take ?? 40;
+    $("f-scan-iv").value = imp.scan_interval_sec ?? 2;
+    $("f-timing").value = imp.signal_timing === "closed" ? "closed" : "live";
+    $("f-eval-prev").value = imp.eval_prev_candle === false ? "0" : "1";
+    $("f-wick").value = imp.live_candle_wick_signals ? "1" : "0";
+    $("f-send-all").value = imp.send_all_bar_alerts === false ? "0" : "1";
+    $("f-occ-paper").value = imp.occupancy_blocks_paper === false ? "0" : "1";
+    $("f-occ-alerts").value = imp.occupancy_blocks_alerts ? "1" : "0";
+    $("f-occ-scope").value = imp.occupancy_scope === "bot" ? "bot" : "instrument";
+    $("f-min-conf").value = imp.min_confidence ?? 0;
+    $("f-tg-on").value = imp.telegram_enabled ? "1" : "0";
+    $("f-tg-token").value = imp.telegram_bot_token || "";
+    $("f-tg-chat").value = imp.telegram_chat_id || "";
     profiles =
       Array.isArray(imp.profiles) && imp.profiles.length
         ? JSON.parse(JSON.stringify(imp.profiles))
@@ -117,14 +145,13 @@
     renderProfiles();
   }
 
-  /** Дефолтные профили как в impulse/config.py — если impulse ещё пустой. */
+  /** Дефолты как ImpulseLvl1minConfig::defaultProfiles() на platform. */
   function defaultProfiles() {
     return [
-      { id: "extra_wl", enabled: true, label: "сильный", emoji: "⚪", filter_enabled: true, candle_multipliers: { 1: 2.5, 2: 3.1, 3: 3.7, 4: 4.3 } },
-      { id: "extra", enabled: true, label: "обычный", emoji: "🟢", filter_enabled: true, candle_multipliers: { 2: 2.9, 3: 3.4, 4: 3.9 } },
-      { id: "extreme", enabled: true, label: "частый", emoji: "🟡", filter_enabled: true, candle_multipliers: { 2: 2.7, 3: 3.1, 4: 3.5 } },
-      { id: "structure", enabled: true, label: "мягкий", emoji: "🟣", filter_enabled: true, candle_multipliers: { 2: 2.5, 3: 2.8, 4: 3.1 } },
-      { id: "structure_no_lvl", enabled: true, label: "без LVL", emoji: "🟤", filter_enabled: false, candle_multipliers: { 1: 2.7, 2: 3.3, 3: 3.9, 4: 4.5 } },
+      { id: "extra_wl", enabled: true, label: "сильный", emoji: "⚪", filter_enabled: true, candle_count: 3, multiplier: 4.75 },
+      { id: "extra", enabled: true, label: "обычный", emoji: "🟢", filter_enabled: true, candle_count: 1, multiplier: 3.5 },
+      { id: "extreme", enabled: true, label: "частый", emoji: "🟡", filter_enabled: true, candle_count: 3, multiplier: 4.25 },
+      { id: "structure", enabled: true, label: "мягкий", emoji: "🟣", filter_enabled: true, candle_count: 1, multiplier: 3.0 },
     ];
   }
 
@@ -146,6 +173,19 @@
       m5_take: Number($("f-m5").value) || 80,
       m15_take: Number($("f-m15").value) || 60,
       m30_take: Number($("f-m30").value) || 40,
+      scan_interval_sec: Number($("f-scan-iv").value) || 2,
+      signal_timing: $("f-timing").value === "closed" ? "closed" : "live",
+      eval_prev_candle: $("f-eval-prev").value === "1",
+      live_candle_wick_signals: $("f-wick").value === "1",
+      send_all_bar_alerts: $("f-send-all").value === "1",
+      occupancy_blocks_paper: $("f-occ-paper").value === "1",
+      occupancy_blocks_alerts: $("f-occ-alerts").value === "1",
+      occupancy_scope: $("f-occ-scope").value === "bot" ? "bot" : "instrument",
+      min_confidence: Number($("f-min-conf").value) || 0,
+      telegram_enabled: $("f-tg-on").value === "1",
+      telegram_bot_token: $("f-tg-token").value.trim(),
+      telegram_chat_id: $("f-tg-chat").value.trim(),
+      telegram_send_chart: true,
       profiles: readProfilesFromDom(),
       // дублируем флаги в impulse для совместимости с merge/platform JSON
       entry_side_mode: $("f-entry").value,

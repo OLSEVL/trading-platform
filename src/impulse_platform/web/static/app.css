@@ -76,7 +76,6 @@ body.page-dashboard {
   font-weight: 400;
   line-height: 1.4;
 }
-.chart-panel #chart { min-height: 480px; }
 /* Страницы ботов — контент на всю ширину (как max-w-none в platform), без узкой колонки 1400px */
 .wrap {
   padding: 16px 16px 32px;
@@ -84,6 +83,39 @@ body.page-dashboard {
   width: 100%;
   margin: 0;
   box-sizing: border-box;
+}
+
+/* Страница бота: колонка на весь viewport (как page-dashboard), график flex-растёт по высоте */
+body.page-bot {
+  display: flex;
+  flex-direction: column;
+  height: 100vh;
+  overflow: hidden;
+  background: var(--bg);
+}
+body.page-bot .top { flex-shrink: 0; position: relative; }
+/* Контент бота на всю высоту под шапкой (как .dash на главной) */
+body.page-bot .wrap.bot-page {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  /* Без лишних отступов — колонки ближе к full-bleed главной */
+  padding: 0;
+  overflow: hidden;
+  gap: 0;
+}
+/* Панели бота без скругления/лишних полей — высота как у .dash */
+body.page-bot .bot-layout > .panel {
+  border-radius: 0;
+  border: 0;
+  border-right: 1px solid var(--line);
+  padding: 10px 12px;
+}
+body.page-bot .bot-layout > .panel:last-child { border-right: 0; }
+body.page-bot .bot-chart-panel {
+  padding: 0;
+  border-right: 1px solid var(--line);
 }
 
 /* Сетка dashboard: сайдбар инструментов | холст графика */
@@ -122,10 +154,26 @@ body.page-dashboard {
   gap: 0;
 }
 .dash-syms .sym {
+  /* Главная: две строки — имя пары, ниже метрики мельче */
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 2px;
   border-radius: 0;
   border: 0;
   border-bottom: 1px solid #1a222d;
   padding: 10px 14px;
+}
+.dash-syms .sym .sym-name {
+  font-size: 0.85rem;
+  line-height: 1.2;
+}
+/* Метрики в скобках на 1–2 ступени меньше названия */
+.dash-syms .sym .sym-meta {
+  flex: 0 0 auto;
+  font-size: 0.68rem;
+  line-height: 1.2;
+  overflow: visible;
+  text-overflow: clip;
 }
 .dash-chart {
   display: flex;
@@ -148,6 +196,655 @@ body.page-dashboard {
   letter-spacing: 0.02em;
   white-space: nowrap;
 }
+/* Модалка выбора индикаторов (как OsEngine IndicatorCreateUi) */
+.ind-modal {
+  position: fixed;
+  inset: 0;
+  z-index: 1200;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+.ind-modal[hidden] { display: none !important; }
+.ind-modal-backdrop {
+  position: absolute;
+  inset: 0;
+  background: rgba(0, 0, 0, 0.55);
+}
+.ind-modal-dialog {
+  position: relative;
+  /* Шире — как попап слоёв platform: имя + описание сбоку */
+  width: min(920px, calc(100vw - 24px));
+  height: min(620px, calc(100vh - 24px));
+  background: #12161c;
+  border: 1px solid #2b3139;
+  border-radius: 6px;
+  box-shadow: 0 12px 40px rgba(0, 0, 0, 0.45);
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+}
+.ind-modal-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 10px 14px;
+  border-bottom: 1px solid #1e2329;
+  flex-shrink: 0;
+}
+.ind-modal-head h2 {
+  margin: 0;
+  font-size: 1rem;
+  font-weight: 650;
+}
+.ind-modal-x {
+  background: transparent;
+  border: 0;
+  color: #848e9c;
+  font-size: 1.4rem;
+  line-height: 1;
+  cursor: pointer;
+  padding: 0 4px;
+}
+.ind-modal-search-row {
+  padding: 8px 14px 0;
+  flex-shrink: 0;
+}
+.ind-search {
+  width: 100%;
+  max-width: 220px;
+  background: #0b0e11;
+  border: 1px solid #2b3139;
+  color: #eaecef;
+  border-radius: 4px;
+  padding: 6px 10px;
+  font-size: 0.85rem;
+}
+.ind-modal-body {
+  flex: 1;
+  min-height: 0;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 200px;
+  gap: 10px;
+  padding: 10px 14px;
+}
+.ind-modal-left {
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  border: 1px solid #1e2329;
+  border-radius: 4px;
+  background: #0d1117;
+}
+.ind-tabs {
+  display: flex;
+  border-bottom: 1px solid #1e2329;
+  flex-shrink: 0;
+}
+.ind-tab {
+  flex: 1;
+  background: transparent;
+  border: 0;
+  border-bottom: 2px solid transparent;
+  color: #848e9c;
+  padding: 8px 6px;
+  cursor: pointer;
+  font-size: 0.8rem;
+}
+.ind-tab.active {
+  color: #eaecef;
+  border-bottom-color: #f0b90b;
+}
+.ind-list-wrap {
+  flex: 1;
+  min-height: 0;
+  overflow: auto; /* вертикальный скролл как DataGridView */
+}
+.ind-list {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 0.82rem;
+}
+.ind-list th {
+  text-align: left;
+  padding: 6px 8px;
+  color: #848e9c;
+  font-weight: 500;
+  position: sticky;
+  top: 0;
+  background: #0d1117;
+  border-bottom: 1px solid #1e2329;
+  z-index: 1;
+}
+.ind-list td {
+  padding: 6px 8px;
+  border-bottom: 1px solid #151a21;
+  color: #eaecef;
+  vertical-align: top;
+}
+.ind-col-check { width: 28px; }
+.ind-col-name {
+  width: 11.5rem;
+  min-width: 9rem;
+  font-weight: 600;
+  white-space: nowrap;
+}
+.ind-col-summary {
+  color: #848e9c;
+  font-size: 0.78rem;
+  font-weight: 400;
+  line-height: 1.35;
+  /* 2–3 строки, полный текст в title */
+  display: -webkit-box;
+  -webkit-line-clamp: 3;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+}
+.ind-col-help {
+  width: 40px;
+  text-align: right;
+  vertical-align: middle;
+}
+.ind-help-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 28px;
+  height: 28px;
+  border-radius: 6px;
+  border: 1px solid #2b3139;
+  background: #1a222d;
+  color: #f0b90b;
+  font-weight: 700;
+  font-size: 0.85rem;
+  cursor: pointer;
+  line-height: 1;
+}
+.ind-help-btn:hover {
+  background: #243041;
+  border-color: #f0b90b;
+  color: #fff;
+}
+.ind-row:hover { background: #1a222d; }
+.ind-row:hover .ind-col-summary { color: #b7bdc6; }
+.ind-row.ind-on-chart .ind-col-name { color: #f0b90b; }
+.ind-list input { accent-color: #f0b90b; }
+
+/* Большое окно-инструкция по «?» (не компактный summary) */
+.ind-help-modal {
+  position: fixed;
+  inset: 0;
+  z-index: 1300;
+  display: flex;
+  align-items: stretch;
+  justify-content: center;
+  padding: 10px;
+}
+.ind-help-modal[hidden] { display: none !important; }
+.ind-help-backdrop {
+  position: absolute;
+  inset: 0;
+  background: rgba(0, 0, 0, 0.78);
+}
+.ind-help-dialog {
+  position: relative;
+  width: min(1100px, calc(100vw - 20px));
+  max-height: calc(100vh - 20px);
+  height: min(960px, calc(100vh - 20px));
+  background: #0f1318;
+  border: 1px solid #2b3139;
+  border-radius: 12px;
+  box-shadow: 0 20px 64px rgba(0, 0, 0, 0.6);
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+}
+.ind-help-head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 16px;
+  padding: 16px 22px 14px;
+  border-bottom: 1px solid #1e2329;
+  background: linear-gradient(180deg, #171d27 0%, #131820 100%);
+  flex-shrink: 0;
+}
+.ind-help-kicker {
+  margin: 0 0 4px;
+  font-size: 0.7rem;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: #f0b90b;
+  font-weight: 650;
+}
+.ind-help-group {
+  margin: 0 0 4px;
+  font-size: 0.68rem;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: #848e9c;
+}
+.ind-help-head h2 {
+  margin: 0 0 8px;
+  font-size: 1.35rem;
+  font-weight: 700;
+  color: #eaecef;
+  line-height: 1.25;
+}
+.ind-help-lead {
+  margin: 0;
+  max-width: 72ch;
+  color: #b7bdc6;
+  font-size: 0.92rem;
+  line-height: 1.45;
+}
+.ind-help-x {
+  background: #1a222d;
+  border: 1px solid #2b3139;
+  color: #848e9c;
+  width: 36px;
+  height: 36px;
+  border-radius: 8px;
+  font-size: 1.3rem;
+  cursor: pointer;
+  line-height: 1;
+  flex-shrink: 0;
+}
+.ind-help-x:hover { color: #eaecef; border-color: #848e9c; }
+.ind-help-body {
+  overflow: auto;
+  padding: 16px 22px 28px;
+  display: flex;
+  flex-direction: column;
+  gap: 22px;
+  scroll-behavior: smooth;
+}
+.ind-help-toc {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  padding: 10px 12px;
+  background: #12161c;
+  border: 1px solid #1e2329;
+  border-radius: 8px;
+  position: sticky;
+  top: 0;
+  z-index: 2;
+}
+.ind-help-toc a {
+  color: #848e9c;
+  text-decoration: none;
+  font-size: 0.78rem;
+  padding: 4px 10px;
+  border: 1px solid #2b3139;
+  border-radius: 6px;
+  background: #1a222d;
+}
+.ind-help-toc a:hover {
+  color: #eaecef;
+  border-color: #f0b90b;
+}
+.ind-help-sec h3 {
+  margin: 0 0 10px;
+  font-size: 0.95rem;
+  font-weight: 700;
+  letter-spacing: 0.02em;
+  text-transform: none;
+  color: #f0b90b;
+}
+.ind-help-sec p {
+  margin: 0;
+  color: #eaecef;
+  font-size: 0.98rem;
+  line-height: 1.55;
+  max-width: 78ch;
+}
+.ind-help-sec ul,
+.ind-help-sec ol {
+  margin: 0;
+  padding-left: 1.25rem;
+  color: #c8cdd3;
+  font-size: 0.95rem;
+  line-height: 1.55;
+  max-width: 78ch;
+}
+.ind-help-sec li { margin-bottom: 10px; }
+.ind-help-steps {
+  list-style: none;
+  padding-left: 0;
+  counter-reset: help-step;
+}
+.ind-help-steps li {
+  position: relative;
+  padding: 12px 14px 12px 52px;
+  margin-bottom: 10px;
+  background: #12161c;
+  border: 1px solid #1e2329;
+  border-radius: 8px;
+  counter-increment: help-step;
+}
+.ind-help-steps li::before {
+  content: counter(help-step);
+  position: absolute;
+  left: 12px;
+  top: 12px;
+  width: 28px;
+  height: 28px;
+  border-radius: 8px;
+  background: #1e2a3a;
+  border: 1px solid #2b3139;
+  color: #f0b90b;
+  font-weight: 700;
+  font-size: 0.85rem;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+.ind-help-diagrams {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(300px, 1fr));
+  gap: 14px;
+}
+.ind-help-figure {
+  margin: 0;
+  background: #12161c;
+  border: 1px solid #1e2329;
+  border-radius: 8px;
+  padding: 10px;
+}
+.ind-help-figure figcaption {
+  margin-top: 10px;
+  font-size: 0.82rem;
+  line-height: 1.4;
+  color: #848e9c;
+}
+.ind-help-svg {
+  width: 100%;
+  height: auto;
+  display: block;
+  border-radius: 6px;
+  border: 1px solid #1e2329;
+}
+.ind-help-diagram-fallback {
+  padding: 28px;
+  color: #848e9c;
+  font-size: 0.9rem;
+}
+.ind-help-footnote {
+  margin: 4px 0 0;
+  padding-top: 12px;
+  border-top: 1px solid #1e2329;
+  color: #848e9c;
+  font-size: 0.78rem;
+  line-height: 1.4;
+}
+body.ind-help-open { overflow: hidden; }
+@media (max-width: 720px) {
+  .ind-help-dialog {
+    width: calc(100vw - 12px);
+    height: calc(100vh - 12px);
+    max-height: calc(100vh - 12px);
+    border-radius: 10px;
+  }
+  .ind-help-head { padding: 12px 14px; }
+  .ind-help-body { padding: 12px 14px 20px; gap: 16px; }
+  .ind-help-head h2 { font-size: 1.15rem; }
+}
+.ind-modal-right {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  min-height: 0;
+}
+.ind-area-title,
+.ind-active-title {
+  font-size: 0.72rem;
+  text-transform: uppercase;
+  letter-spacing: 0.05em;
+  color: #848e9c;
+}
+.ind-area-list {
+  border: 1px solid #1e2329;
+  border-radius: 4px;
+  background: #0d1117;
+  padding: 6px;
+}
+.ind-area-row {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 0.8rem;
+  color: #eaecef;
+  padding: 4px 2px;
+  cursor: pointer;
+}
+.ind-active-list {
+  flex: 1;
+  min-height: 0;
+  overflow: auto;
+  border: 1px solid #1e2329;
+  border-radius: 4px;
+  background: #0d1117;
+  padding: 6px;
+  font-size: 0.78rem;
+}
+.ind-active-row {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 6px;
+  padding: 3px 2px;
+  color: #eaecef;
+}
+.ind-active-row em { color: #848e9c; font-style: normal; font-size: 0.7rem; }
+.ind-active-row button {
+  background: transparent;
+  border: 0;
+  color: #848e9c;
+  cursor: pointer;
+  font-size: 1rem;
+}
+.ind-modal-foot {
+  display: flex;
+  justify-content: flex-end;
+  gap: 10px;
+  padding: 10px 14px;
+  border-top: 1px solid #1e2329;
+  flex-shrink: 0;
+}
+/* Контекстное меню графика */
+.ind-ctx-menu {
+  position: fixed;
+  z-index: 1300;
+  min-width: 200px;
+  background: #1a222d;
+  border: 1px solid #2b3139;
+  border-radius: 4px;
+  padding: 4px 0;
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.4);
+}
+.ind-ctx-menu button {
+  display: block;
+  width: 100%;
+  text-align: left;
+  background: transparent;
+  border: 0;
+  color: #eaecef;
+  padding: 8px 14px;
+  font-size: 0.85rem;
+  cursor: pointer;
+}
+.ind-ctx-menu button:hover { background: #243041; }
+body.ind-modal-open { overflow: hidden; }
+.ind-param-hint {
+  color: #848e9c;
+  font-size: 0.7rem;
+  margin-left: 4px;
+}
+.ind-active-name {
+  background: transparent;
+  border: 0;
+  color: #eaecef;
+  text-align: left;
+  cursor: pointer;
+  padding: 0;
+  font-size: inherit;
+  flex: 1;
+  min-width: 0;
+}
+.ind-active-name:hover { color: #f0b90b; }
+/* Полоска уже размещённых индикаторов под тулбаром */
+.ind-active-bar {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  padding: 6px 14px;
+  border-bottom: 1px solid #1e2329;
+  background: #0d1117;
+  flex-shrink: 0;
+  max-height: 72px;
+  overflow: auto;
+}
+.ind-active-bar[hidden] { display: none !important; }
+.ind-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  background: #1a222d;
+  border: 1px solid #2b3139;
+  border-radius: 4px;
+  padding: 2px 4px 2px 8px;
+  font-size: 0.75rem;
+  color: #eaecef;
+}
+.ind-chip-name {
+  background: transparent;
+  border: 0;
+  color: inherit;
+  cursor: pointer;
+  padding: 2px 0;
+  font-size: inherit;
+}
+.ind-chip-name:hover { color: #f0b90b; }
+.ind-chip-gear,
+.ind-chip-rm {
+  background: transparent;
+  border: 0;
+  color: #848e9c;
+  cursor: pointer;
+  padding: 2px 6px;
+  font-size: 0.85rem;
+  line-height: 1;
+}
+.ind-chip-gear:hover { color: #f0b90b; }
+.ind-chip-rm:hover { color: #f6465d; }
+.ind-active-row .ind-gear-btn {
+  background: transparent;
+  border: 0;
+  color: #848e9c;
+  cursor: pointer;
+  padding: 2px 6px;
+}
+.ind-active-row .ind-gear-btn:hover { color: #f0b90b; }
+.ind-settings-dialog {
+  width: min(380px, calc(100vw - 24px));
+  height: auto;
+  max-height: min(520px, calc(100vh - 24px));
+}
+/* TradingView-style: шире, с вкладками Inputs / Style / Visibility */
+.ind-settings-dialog.ind-settings-tv {
+  width: min(420px, calc(100vw - 24px));
+  max-height: min(640px, calc(100vh - 24px));
+  display: flex;
+  flex-direction: column;
+}
+.ind-tv-tabs {
+  display: flex;
+  gap: 0;
+  border-bottom: 1px solid #2b3139;
+  padding: 0 8px;
+  flex-shrink: 0;
+  background: #12161c;
+}
+.ind-tv-tabs[hidden] { display: none !important; }
+.ind-tv-tab {
+  background: transparent;
+  border: 0;
+  border-bottom: 2px solid transparent;
+  color: #848e9c;
+  cursor: pointer;
+  padding: 10px 14px;
+  font-size: 0.85rem;
+  font-weight: 600;
+}
+.ind-tv-tab:hover { color: #eaecef; }
+.ind-tv-tab.active {
+  color: #f0b90b;
+  border-bottom-color: #f0b90b;
+}
+.ind-tv-group {
+  margin-bottom: 14px;
+}
+.ind-tv-group-title {
+  margin: 0 0 8px;
+  font-size: 0.72rem;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  color: #848e9c;
+}
+.ind-tv-group-body {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.ind-settings-body {
+  padding: 12px 14px;
+  overflow: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  flex: 1;
+  min-height: 0;
+}
+.ind-set-field input[type="color"] {
+  width: 48px;
+  height: 28px;
+  padding: 0;
+  border: 1px solid #2b3139;
+  background: #0b0e11;
+  cursor: pointer;
+}
+.ind-set-field input[type="text"] {
+  width: 100%;
+  background: #0b0e11;
+  border: 1px solid #2b3139;
+  color: #eaecef;
+  border-radius: 4px;
+  padding: 6px 8px;
+}
+.ind-set-field {
+  display: grid;
+  grid-template-columns: 1fr 120px;
+  align-items: center;
+  gap: 10px;
+  font-size: 0.85rem;
+  color: #eaecef;
+}
+.ind-set-field input[type="number"],
+.ind-set-field select {
+  width: 100%;
+  background: #0b0e11;
+  border: 1px solid #2b3139;
+  color: #eaecef;
+  border-radius: 4px;
+  padding: 6px 8px;
+}
+.ind-set-field input[type="checkbox"] {
+  width: auto;
+  justify-self: start;
+  accent-color: #f0b90b;
+}
 /* Тултип O/H/L/C/Vol над графиком (как readout на Bybit) */
 .chart-ohlc {
   display: flex;
@@ -165,6 +862,7 @@ body.page-dashboard {
 /* Холст LWC: свечи + объём; cursor — подсказка, что есть crosshair/тултип */
 .dash-chart-canvas,
 #chart.dash-chart-canvas {
+  position: relative; /* якорь для TV-заголовков индикаторов */
   flex: 1;
   min-height: 0;
   height: auto !important;
@@ -174,6 +872,67 @@ body.page-dashboard {
   background: #0b0e11;
   cursor: crosshair;
 }
+/* TradingView-style: имя + ⚙ + × поверх графика (как classic-indicator-labels в platform) */
+.ind-chart-titles {
+  position: absolute;
+  inset: 0;
+  z-index: 8;
+  pointer-events: none; /* клики проходят к LWC, кроме кнопок в строках */
+  overflow: hidden;
+}
+.ind-chart-titles[hidden] { display: none !important; }
+.ind-title-stack {
+  position: absolute;
+  left: 8px;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  max-width: min(420px, calc(100% - 80px));
+}
+.ind-title-prime { top: 6px; }
+/* NewArea рисуется на нижней шкале (~78% высоты, см. priceScale ind-sub) */
+.ind-title-sub { top: 78%; }
+.ind-title-row {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  pointer-events: auto;
+  width: fit-content;
+  max-width: 100%;
+  padding: 1px 2px;
+  color: #eaecef;
+  font-size: 12px;
+  font-weight: 500;
+  line-height: 1.2;
+  text-shadow: 0 1px 2px rgba(0, 0, 0, 0.85), 0 0 6px rgba(0, 0, 0, 0.45);
+  user-select: none;
+  white-space: nowrap;
+}
+.ind-title-name {
+  background: transparent;
+  border: 0;
+  color: inherit;
+  cursor: pointer;
+  padding: 0 2px;
+  font: inherit;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  max-width: 280px;
+}
+.ind-title-name:hover { color: #f0b90b; }
+.ind-title-gear,
+.ind-title-rm {
+  background: transparent;
+  border: 0;
+  color: #848e9c;
+  cursor: pointer;
+  padding: 0 4px;
+  font-size: 12px;
+  line-height: 1;
+  flex-shrink: 0;
+}
+.ind-title-gear:hover { color: #f0b90b; }
+.ind-title-rm:hover { color: #f6465d; }
 .dash-footnote {
   padding: 8px 14px 10px;
   margin: 0;
@@ -244,28 +1003,37 @@ h1, h2 { margin: 0 0 12px; font-size: 1.15rem; font-weight: 600; }
 .pill.stopped { background: #334155; color: #cbd5e1; }
 .pill.error { background: #7f1d1d; color: #fecaca; }
 
-/* Страница бота: график сверху, лог + метрики круга — под ним */
-.bot-page { display: flex; flex-direction: column; gap: 12px; }
+/* Страница бота: три колонки на всю высоту; лог — компактная полоса снизу */
+.bot-page { display: flex; flex-direction: column; gap: 8px; min-height: 0; }
 /* Лог слева + карточка метрик круга справа */
 .bot-log-row {
   display: grid;
   grid-template-columns: minmax(0, 1fr) 220px;
-  gap: 12px;
+  gap: 8px;
   align-items: stretch;
+  flex: 0 0 auto;
 }
 @media (max-width: 900px) {
   .bot-log-row { grid-template-columns: 1fr; }
 }
-.bot-log-panel { padding-bottom: 10px; min-width: 0; }
-.bot-log-head { margin-bottom: 8px; }
+.bot-log-panel {
+  padding: 8px 12px 10px;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+}
+.bot-log-head { margin-bottom: 6px; flex-shrink: 0; }
 .bot-log-head h2 { margin: 0; }
+/* Компактный лог: не отнимает 28vh у графика */
 .bot-log {
-  height: 220px;
+  height: 88px;
+  max-height: 88px;
   overflow: auto;
   background: #0b0f14;
   border: 1px solid var(--line);
   border-radius: 8px;
-  padding: 8px 10px;
+  padding: 6px 10px;
   font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
   font-size: 0.75rem;
   line-height: 1.45;
@@ -298,23 +1066,56 @@ h1, h2 { margin: 0 0 12px; font-size: 1.15rem; font-weight: 600; }
 
 .bot-layout {
   display: grid;
-  /* Шире центр графика, как на platform bot page */
+  /* Три колонки одной высоты — на весь остаток viewport (как .dash на главной) */
   grid-template-columns: 240px minmax(0, 1fr) 320px;
-  gap: 12px;
-  min-height: calc(100vh - 160px);
+  gap: 0;
+  flex: 1 1 0;
+  min-height: 0;
   width: 100%;
+  align-items: stretch;
+}
+.bot-layout > * {
+  min-height: 0; /* иначе grid-item не даёт flex-ребёнку сжаться/расти */
+  height: 100%;
+  max-height: 100%;
 }
 @media (max-width: 1100px) {
-  .bot-layout { grid-template-columns: 1fr; }
+  .bot-layout { grid-template-columns: 1fr; flex: none; }
 }
+.bot-side-panel {
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  height: 100%;
+  overflow: hidden;
+}
+/* Правая колонка «Сигналы»: заголовок фиксирован, список тянется */
+.bot-side-panel > h2 { flex-shrink: 0; margin: 0 0 6px; }
+.bot-side-panel > .hint { flex-shrink: 0; }
+/* Шапка сайдбара бота — как .dash-aside-head на главной */
+.bot-aside-head {
+  flex-shrink: 0;
+  margin: 0 0 8px;
+}
+.bot-aside-head h2 { margin: 0 0 10px; font-size: 0.95rem; }
+.bot-aside-head .field { margin: 0 0 6px; }
+.bot-aside-head .hint { margin: 0; }
+.bot-aside-head .btn { padding: 4px 10px; font-size: 0.78rem; }
 .side-list {
-  max-height: 70vh;
+  flex: 1;
+  min-height: 0;
+  max-height: none;
   overflow: auto;
   display: flex;
   flex-direction: column;
   gap: 4px;
 }
+/* Базовый тикер (главная переопределяет через .dash-syms) */
 .sym {
+  display: flex;
+  align-items: baseline;
+  gap: 6px;
+  min-width: 0;
   padding: 8px 10px;
   border-radius: 8px;
   cursor: pointer;
@@ -324,14 +1125,167 @@ h1, h2 { margin: 0 0 12px; font-size: 1.15rem; font-weight: 600; }
 }
 .sym:hover { background: #1c2430; }
 .sym.active { border-color: var(--accent); background: #1a2838; }
-#chart {
+.sym .sym-name {
+  flex: 0 1 auto;
+  font-weight: 600;
+  white-space: nowrap;
+}
+.sym .sym-meta {
+  flex: 1 1 auto;
+  min-width: 0;
+  font-size: 0.72rem;
+  color: var(--muted);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.sym .sym-meta .pcnt-up { color: #0ecb81; }
+.sym .sym-meta .pcnt-down { color: #f6465d; }
+
+/*
+  Сайдбар бота: как на главной (.dash-syms) —
+  строка 1: имя пары, строка 2: (оборот, цена, %) меньшим шрифтом.
+*/
+.bot-side-panel .sym {
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 2px;
+}
+.bot-side-panel .sym .sym-name {
+  font-size: 0.85rem;
+  line-height: 1.2;
+}
+.bot-side-panel .sym .sym-meta {
+  flex: 0 0 auto;
+  font-size: 0.68rem;
+  line-height: 1.2;
+  overflow: visible;
+  text-overflow: clip;
+}
+
+/* Панель графика бота — как .dash-chart на главной */
+.bot-chart-panel {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  min-height: 0;
+  height: 100%;
+  padding: 0;
+  overflow: hidden;
+  background: #0b0e11;
+  border-color: #1e2329;
+}
+.bot-chart-toolbar {
+  padding: 8px 14px;
+  border-bottom: 1px solid #1e2329;
+  flex-shrink: 0;
+  background: #0b0e11;
+  gap: 12px;
+  margin: 0;
+}
+.bot-chart-toolbar h2 {
+  margin: 0;
+  font-size: 1rem;
+  font-weight: 650;
+  letter-spacing: 0.02em;
+  white-space: nowrap;
+}
+/* Холст бота: тот же класс, что на главной — flex:1, без radius/бордера */
+.bot-chart-panel #chart.dash-chart-canvas {
+  flex: 1;
+  min-height: 0;
+  height: auto !important;
+  width: 100%;
+  border: 0;
+  border-radius: 0;
+  background: #0b0e11;
+  cursor: crosshair;
+}
+/* Fallback, если на странице без page-bot (не должно) */
+#chart:not(.dash-chart-canvas) {
   height: 480px;
   width: 100%;
   border-radius: 8px;
   border: 1px solid var(--line);
   background: #0b0f14;
 }
-.signals { max-height: 70vh; overflow: auto; display: flex; flex-direction: column; gap: 8px; }
+/* Селектор ТФ на странице бота (рядом с meta графика) */
+.chart-tf-label {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 0.8rem;
+  color: #848e9c;
+}
+.chart-tf-label select,
+#chart-tf {
+  background: #12171e;
+  color: #eaecef;
+  border: 1px solid #2b3139;
+  border-radius: 6px;
+  padding: 4px 8px;
+  font-size: 0.85rem;
+}
+.signals {
+  flex: 1;
+  min-height: 0;
+  max-height: none;
+  overflow: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+/*
+  Страница /bots/{id}/log — лог и круг скана на всю высоту viewport.
+*/
+body.page-bot-log .bot-log-page {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  padding: 0;
+  gap: 0;
+  overflow: hidden;
+}
+body.page-bot-log .bot-log-row-full {
+  flex: 1;
+  min-height: 0;
+  max-height: none;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 260px;
+  gap: 0;
+  align-items: stretch;
+  border-top: 0;
+}
+body.page-bot-log .bot-log-row-full > .panel {
+  border-radius: 0;
+  border: 0;
+  border-right: 1px solid var(--line);
+  min-height: 0;
+  height: 100%;
+}
+body.page-bot-log .bot-log-row-full > .panel:last-child { border-right: 0; }
+body.page-bot-log .bot-log-panel {
+  display: flex;
+  flex-direction: column;
+  padding: 12px 14px;
+  min-height: 0;
+}
+body.page-bot-log .bot-log {
+  flex: 1;
+  height: auto;
+  max-height: none;
+  min-height: 0;
+}
+body.page-bot-log .bot-round-stats {
+  padding: 12px 14px;
+  overflow: auto;
+  min-height: 0;
+}
+body.page-bot-log .bot-round-stats .hint { display: block; margin: 0 0 10px; }
+@media (max-width: 900px) {
+  body.page-bot-log .bot-log-row-full { grid-template-columns: 1fr; }
+}
 .signal {
   border: 1px solid var(--line);
   border-radius: 8px;
@@ -417,6 +1371,27 @@ textarea {
 .toolbar h2 { margin-bottom: 10px; }
 /* Таблица профилей Impulse (как блок profiles на platform) */
 .profiles-wrap { min-width: 0; }
+.profiles-legend {
+  margin: 0 0 12px;
+  padding: 10px 14px;
+  list-style: none;
+  background: #0b0f14;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  display: grid;
+  gap: 6px;
+  font-size: 0.78rem;
+  color: #9aa7b5;
+  line-height: 1.4;
+}
+.profiles-legend b { color: var(--text); font-weight: 600; margin-right: 4px; }
+.profiles-legend code {
+  font-size: 0.72rem;
+  color: #7dd3fc;
+  background: #12171e;
+  padding: 1px 5px;
+  border-radius: 4px;
+}
 .profiles-table-scroll { overflow-x: auto; border: 1px solid var(--line); border-radius: 8px; }
 .profiles-table {
   width: 100%;

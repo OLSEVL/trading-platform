@@ -61,6 +61,33 @@ class ImpulseSignal(BaseModel):
     lvl_labels: list[str] = Field(default_factory=list)
     lvl_zones: list[dict[str, Any]] = Field(default_factory=list)
     average_body: float = 0.0
+    is_prev: bool = False
+    depth: float = 0.0
+    confidence: float = 0.0
+
+
+class BotTrade(BaseModel):
+    """Сделка (paper / demo / live) — персист в SQLite."""
+
+    id: str
+    bot_id: str
+    symbol: str
+    side: Literal["long", "short"]
+    mode: str = "dry_run"  # dry_run | demo | live
+    status: Literal["open", "closed"] = "open"
+    qty: float = 0.0
+    entry_price: float = 0.0
+    exit_price: float | None = None
+    sl: float | None = None
+    tp: float | None = None
+    pnl_usdt: float | None = None
+    entry_ts: int = 0
+    exit_ts: int | None = None
+    entry_bar_time: int = 0
+    exit_reason: str | None = None  # sl | tp | max_hold | manual
+    strategy_id: str = ""
+    signal_label: str = ""
+    exchange_order_id: str | None = None
 
 
 class BotRiskSettings(BaseModel):

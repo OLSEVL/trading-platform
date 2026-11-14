@@ -5,7 +5,7 @@
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1" />
   <title>График · Impulse Platform</title>
-  <link rel="stylesheet" href="/static/app.css" />
+  <link rel="stylesheet" href="/static/app.css?v=indhelp3" />
   <!-- Lightweight Charts: свечи, объём, оси, зум/пан -->
   <script src="https://unpkg.com/lightweight-charts@4.2.0/dist/lightweight-charts.standalone.production.js"></script>
 </head>
@@ -51,10 +51,13 @@
             <option value="15">15m</option>
             <option value="60">1h</option>
           </select>
+          <button class="btn secondary" id="btn-ind" type="button" title="Добавить индикатор (OsEngine)">Индикаторы</button>
           <span class="muted" id="chart-meta">—</span>
         </div>
       </div>
-      <!-- Холст LWC: свечи + гистограмма объёма -->
+      <!-- Чипы размещённых индикаторов: клик/⚙ → параметры (без повторного Accept) -->
+      <div id="ind-active-bar" class="ind-active-bar" hidden></div>
+      <!-- Холст LWC: свечи + объём; ПКМ → добавить / настроить индикатор -->
       <div id="chart" class="dash-chart-canvas"></div>
       <p class="hint dash-footnote">
         Bybit-style: свечи + объём, зум колёсиком, пан перетаскиванием, OHLC при наведении.
@@ -64,6 +67,8 @@
   </main>
   <script src="/static/nav.js"></script>
   <script src="/static/live-kline.js"></script>
+  <script src="/static/indicator-help.js?v=help2"></script>
+  <script src="/static/chart-indicators.js?v=indfin1"></script>
   <script src="/static/dashboard.js"></script>
 </body>
 </html>
