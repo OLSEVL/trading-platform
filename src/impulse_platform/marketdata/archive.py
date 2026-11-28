@@ -13,6 +13,7 @@
 from __future__ import annotations
 
 import threading
+import time
 from pathlib import Path
 
 import pyarrow as pa
@@ -47,9 +48,11 @@ def merge_candles(existing: list[Candle], incoming: list[Candle], maxlen: int) -
 class FeatherCandleArchive:
     """Потокобезопасный feather-архив по символам."""
 
-    def __init__(self, root: str | Path, maxlen: int = 2000) -> None:
+    def __init__(self, root: str | Path, maxlen: int = 2000, history_days: int = 0) -> None:
         self.root = Path(root)
         self.maxlen = int(maxlen)
+        # 0 = не режем по календарю (тесты / пока БД не подхватилась).
+        self.history_days = int(history_days)
         self.root.mkdir(parents=True, exist_ok=True)
         self._lock = threading.RLock()
         # Символы, изменённые в RAM/скане и ещё не сброшенные на диск.
@@ -62,8 +65,17 @@ class FeatherCandleArchive:
         d.mkdir(parents=True, exist_ok=True)
         return d / f"{symbol.upper()}.feather"
 
-    def load(self, symbol: str, timeframe: str, limit: int | None = None) -> list[Candle]:
-        """Читает серию с диска. Нет файла / битый → []."""
+    def load(
+        self,
+        symbol: str,
+        timeframe: str,
+        limit: int | None = None,
+        before: int = 0,
+    ) -> list[Candle]:
+        """Читает серию с диска. Нет файла / битый → [].
+
+        limit/before режут хвост ДО создания Candle — график не разворачивает весь M1-файл.
+        """
         path = self._path(symbol, timeframe)
         if not path.is_file():
             return []
@@ -71,13 +83,35 @@ class FeatherCandleArchive:
             table = feather.read_table(path)
         except Exception:  # noqa: BLE001
             return []
+        n = table.num_rows
+        if n == 0:
+            return []
         times = table.column("time").to_pylist()
-        opens = table.column("open").to_pylist()
-        highs = table.column("high").to_pylist()
-        lows = table.column("low").to_pylist()
-        closes = table.column("close").to_pylist()
-        vols = table.column("volume").to_pylist() if "volume" in table.column_names else [0.0] * len(times)
-        candles = [
+        end = n
+        before_i = int(before or 0)
+        if before_i > 0:
+            end = 0
+            for i in range(n - 1, -1, -1):
+                if int(times[i]) < before_i:
+                    end = i + 1
+                    break
+            if end == 0:
+                return []
+        start = 0
+        if limit is not None:
+            start = max(0, end - int(limit))
+        # В Candle только окно — не 43k OHLC.
+        win = table.slice(start, end - start)
+        times_s = times[start:end]
+        opens = win.column("open").to_pylist()
+        highs = win.column("high").to_pylist()
+        lows = win.column("low").to_pylist()
+        closes = win.column("close").to_pylist()
+        if "volume" in win.column_names:
+            vols = win.column("volume").to_pylist()
+        else:
+            vols = [0.0] * len(times_s)
+        return [
             Candle(
                 time=int(t),
                 open=float(o),
@@ -86,17 +120,19 @@ class FeatherCandleArchive:
                 close=float(c),
                 volume=float(v or 0.0),
             )
-            for t, o, h, lo, c, v in zip(times, opens, highs, lows, closes, vols, strict=False)
+            for t, o, h, lo, c, v in zip(times_s, opens, highs, lows, closes, vols, strict=False)
         ]
-        candles.sort(key=lambda x: x.time)
-        if limit is not None:
-            return candles[-limit:]
-        return candles
 
     def save(self, symbol: str, timeframe: str, candles: list[Candle]) -> None:
-        """Полная перезапись файла (после merge снаружи)."""
+        """Полная перезапись файла (после merge снаружи). Обрезка — archive maxlen, не RAM."""
         if not candles:
             return
+        days = int(self.history_days or 0)
+        if days > 0:
+            cut = int(time.time()) - days * 86400
+            candles = [c for c in candles if int(c.time) >= cut]
+            if not candles:
+                return
         trimmed = candles[-self.maxlen :] if self.maxlen > 0 else candles
         table = pa.Table.from_pydict(
             {
@@ -129,16 +165,22 @@ class FeatherCandleArchive:
     def flush_from_store(self, store, keys: list[tuple[str, str]] | None = None) -> int:
         """
         Сбрасывает dirty (или явный список) из CandleStore на диск.
-        Возвращает число успешно записанных символов.
+        Мержит с уже лежащим feather — иначе скан (RAM 2000) стёр бы хвост бэктеста.
         """
         to_flush = keys if keys is not None else self.dirty_keys()
         written = 0
+        from impulse_platform.marketdata.m1_book import closed_for_archive
+
         for symbol, timeframe in to_flush:
             series = store.get_series(symbol, timeframe)
+            # Формирующаяся M1 в файл не пишется: на диске только закрытые минуты.
+            series = closed_for_archive(series, timeframe)
             if not series:
                 continue
             try:
-                self.save(symbol, timeframe, series)
+                disk = self.load(symbol, timeframe)
+                merged = merge_candles(disk, series, self.maxlen)
+                self.save(symbol, timeframe, merged)
                 written += 1
             except Exception:  # noqa: BLE001
                 # Не валим скан из‑за I/O; следующий круг попробует снова.

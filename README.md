@@ -3,7 +3,7 @@
 Своя платформа под **Impulse LVL** для Bybit: dry-run / demo / live, страница бота с графиком и списком сканируемых инструментов.
 
 Сигнальное ядро — порт логики из `/home/o/platform` (`ImpulseLvl1min*`) и `docs_need_release/1min`.  
-CALL/PUT заменены на **long/short**; выход — SL/TP + `max_hold_bars`.  
+CALL/PUT заменены на **long/short**; выход — только SL/TP (без max hold).  
 Исполнение: `DryRunExecutor` + **`BybitExecutor`** (Bybit demo и live private API) в `execution/bybit.py`; без ключей `place_market` падает с `RuntimeError`, paper/dry-run ключи не требуют.
 
 ## Быстрый старт
@@ -60,7 +60,7 @@ python3 -m venv .venv
 
 - Impulse evaluator + LVL (M5/M15/M30 MTF) + signal_timing / prev / live-wick
 - Bybit public REST + WS kline; feather-архив; continuous scan + occupancy/risk
-- Paper lifecycle (SL/TP/max_hold) + DryRun / Bybit demo|live executor
+- Paper lifecycle (SL/TP) + DryRun / Bybit demo|live executor
 - MySQL: боты, signals, trades; events ring для UI; feather/scan_metrics на диске
 - UI: график + LVL price lines, сигналы/prev, позиции/PnL, настройки, Telegram PNG
 - Backtest closed-only (`POST /api/bots/{id}/backtest`)

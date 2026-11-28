@@ -8,6 +8,33 @@ window.IMPULSE_FIELD_HINTS = {
     "dry_run — ордера только в локальном симуляторе, ключи Bybit не нужны. " +
     "demo — Bybit Demo Trading (ключ создаётся в режиме Demo, endpoint api-demo.bybit.com), цены как на mainnet, деньги виртуальные. " +
     "live — реальный счёт и реальные ордера. Ключи demo и live разные и не взаимозаменяемы.",
+  strategy:
+    "impulse — вход по Impulse LVL / профилям (как #1). " +
+    "strong_level — вход у конфлюенса уровней Price Action DGT + SMC Flow (отскок/пробой). " +
+    "Без Impulse-профилей / LVL / MAX. Риск — отдельные SL/TP. " +
+    "strong_trend_telegram — N закрытых M1 одного цвета (бот #16); фильтры body ratio / wait_opposite / pullback to MA. " +
+    "llm_analyst — OpenRouter LLM: ручной анализ / гибрид по HIT другого бота / кнопка в Telegram. Пары не сканирует. " +
+    "rdn_* — сценарии RdnScalp: pull / sweep / structure / retest / spoof / density / " +
+    "impulse_break / trendline / vol_harvest / knife (настройки в rdn_* полях settings).",
+  llm_model:
+    "ID модели OpenRouter (openai/gpt-4.1-mini, anthropic/claude-… и т.д.). Нужен IMPULSE_OPENROUTER_API_KEY в .env.",
+  llm_indicator_ids:
+    "Список id из каталога индикаторов через запятую. Пример: tv:smc_flow, include:rsi. " +
+    "Снимки уходят в LLM компактно (без огромных series).",
+  llm_hybrid_enabled:
+    "Когда вкл и бот Start — при HIT указанного source-бота запускается гибридный LLM-анализ.",
+  llm_hybrid_source:
+    "id source-бота (8 символов из URL /bots/{id}). Только HIT этого бота триггерят гибрид.",
+  telegram_analyst_llm_enabled:
+    "На HIT-алерте этого бота показать inline-кнопку «Доп. анализ нейросетью» (нужен running llm_analyst).",
+  telegram_analyst_bot_id:
+    "Какой llm_analyst вызывать с кнопки. Пусто = первый running llm_analyst.",
+  api_key:
+    "Bybit API Key для demo или live. Хранится в MySQL (bots.settings_json → credentials), не в .env. " +
+    "Для dry_run можно оставить пустым. Demo-ключ создаётся в режиме Demo Trading; live — на реальном счёте.",
+  api_secret:
+    "Bybit API Secret (показывается один раз при создании на сайте). Нужен вместе с API Key для подписи private API. " +
+    "Не коммитьте и не публикуйте. После смены ключей перезапустите скан бота.",
   entry_side_mode:
     "continuation (по умолчанию) — торговать в сторону импульса: зелёная свеча → long, красная → short. " +
     "bounce — отбой от LVL против импульса: зелёная у сопротивления → short, красная у поддержки → long. " +
@@ -32,21 +59,46 @@ window.IMPULSE_FIELD_HINTS = {
     "Символы, которые никогда не сканировать (стейблы, мусорные пары). Например USDCUSDT.",
   stake_usdt:
     "Номинал одной сделки в USDT (до плеча). Итоговый notional ≈ stake × leverage. Начните с малого на demo.",
+  starting_balance_usdt:
+    "Эмулируемый депозит бота (по умолчанию 100 USDT). На странице бота: equity = старт + ∑PnL закрытых + MTM открытых. Не списывается с Bybit.",
   max_open_trades:
-    "Максимум одновременно открытых позиций у этого бота. Новый сигнал при полном слоте игнорируется (occupancy по инструменту).",
+    "Максимум одновременно открытых позиций у этого бота. 0 = без лимита (по умолчанию). " +
+    "При значении > 0 новый сигнал на полном слоте игнорируется (см. также occupancy).",
   daily_loss_usdt:
-    "Дневной стоп: при суммарном убытке за день ≥ значения бот останавливает новые входы (kill-switch).",
+    "Дневной стоп по реализованному PnL за текущие UTC-сутки: при убытке ≥ значения бот " +
+    "перестаёт открывать новые входы (kill-switch). 0 = без лимита. " +
+    "Для новых ботов разумный старт — 100 USDT.",
   leverage:
     "Плечо isolated на Bybit. Выше плечо = больше риск ликвидации. Для Impulse-скальпа обычно 3–10.",
   sl_percent:
     "Stop-loss в % от цены входа. Ставится на бирже после входа (когда live/demo executor готов).",
   tp_percent:
-    "Take-profit в % от цены входа. Вместе с SL задаёт R:R сделки.",
-  max_hold_bars:
-    "Принудительный выход через N баров сигнального ТФ (на 1m это N минут). Аналог «экспирации» с Pocket Options, чтобы скальп не зависал.",
+    "Take-profit в % от цены входа. Вместе с SL задаёт R:R сделки. Выход только по SL/TP (без max hold).",
+  sl_to_be_mode:
+    "Политика переноса SL после движения к TP: off / entry / BE / two_step (сначала вход, потом BE+буфер).",
+  sl_to_be_trigger:
+    "close — перенос только если бар закрылся за BE (меньше ложных теней). wick — достаточно high/low.",
+  sl_to_be_buffer_percent:
+    "Сдвиг SL в прибыльную сторону от entry/BE на N% (анти-шум/спред). 0.03 ≈ 3 б.п.",
+  sl_to_be_activate_pct:
+    "Порог активации переноса SL — сколько пути от входа до TP должна пройти цена, прежде чем стоп разрешено двигать в BE/entry.\n" +
+    "• Считается по «благоприятному» ценовому экстремуму (wick — high/low) или по close бара, в зависимости от «Триггера переноса»: прогресс = (экстремум − entry) / (TP − entry) × 100%.\n" +
+    "• Это дополнительное условие, а не замена пересечения BE: перенос произойдёт только когда цена пересекла уровень BE И прогресс достиг порога.\n" +
+    "• Работает по OR с «Активация: мин. R» — достаточно одного из двух порогов; срабатывает тот, что наступит раньше.\n" +
+    "• 0 = по этому критерию не ограничивать. Если и «мин. R» = 0, стоп переедет в BE сразу после пересечения BE.\n" +
+    "• Больше % — безубыток фиксируется позже: больше места на шум, но и больше риск до лока. Меньше % — защита раньше, но чаще срезаются почти-победители.\n" +
+    "• Пример: TP +0.55%, порог 70% → стоп в BE после хода ≈ +0.385%. Для скальпа обычно 50–70.",
+  sl_to_be_activate_r:
+    "Мин. прогресс в R (1R = |entry−initial SL|). 0 = не требовать. Срабатывает OR с % пути к TP.",
+  sl_trail_after_be:
+    "После lock SL на entry/BE — вести стоп за ценой (trail).",
+  sl_trail_percent:
+    "Дистанция трейла % от благоприятного экстремума (high long / low short).",
   scan_workers:
     "Сколько параллельных воркеров обходят пары внутри круга скана (как SSID/шарды в platform). " +
     "1 = по очереди; 8–16 — быстрее на all_linear. HTTP-пул Bybit + feather/WS снижают стоимость круга 2+.",
+  config_json:
+    "Полный JSON настроек бота (как на platform). При «Сохранить» парсится как база; поля формы выше перекрывают name, mode, keys, risk, universe и Impulse-поля. Невалидный JSON блокирует сохранение.",
   import_platform:
     "Список Impulse-ботов из /home/o/platform (MySQL). Обычно #47 Impulse LVL 1min, #49 S15.",
   import_json:
@@ -72,10 +124,22 @@ window.IMPULSE_FIELD_HINTS = {
   occupancy_blocks_alerts: "Не слать алерты при открытой позиции (по scope).",
   occupancy_scope: "instrument — блок только этой пары; bot — любая открытая по боту.",
   min_confidence: "Минимальная confidence 0..1 для алерта/paper (depth→confidence).",
-  telegram_enabled: "Отправлять HIT в Telegram (token + chat id).",
+  telegram_enabled: "Отправлять HIT в Telegram всем recipients (основной Chat ID + подписчики).",
+  telegram_chat_id:
+    "Основной chat id (человек или группа). Алерты также уходят подписчикам из списка / Discover.",
+  telegram_auto_subscribe:
+    "Вкл (по умолчанию): Discover/новые чаты после /start добавляются в подписчики. Выкл: только уже сохранённые id.",
+  telegram_subscribers:
+    "Дополнительные получатели рассылки. По одному chat id на строку (или через запятую). Можно править вручную.",
   profiles:
     "Каждый профиль — отдельный порог импульса (как на platform). On включает профиль; LVL требует касание уровня; " +
     "Свечей (N) — длина одноцветной серии 1–8; Множитель — порог суммы тел этой серии к trim-mean.",
+  rdn_common_min_turnover:
+    "Минимальный 24h turnover USDT для монет «в игре» (INP). 0 = не резать. Типично 5–20M.",
+  rdn_common_min_change:
+    "Мин. |изменение| 24h % — отсекает «мёртвые» пары без движения.",
+  rdn_common_phase_pause:
+    "Фаза рынка без пробоев: не торговать breakout-сценарии (pull / impulse_break), пока флаг включён.",
 };
 
 window.impulseHint = function impulseHint(key) {

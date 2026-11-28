@@ -1,0 +1,84 @@
+<!DOCTYPE html>
+<!-- Карточки открытых сделок (/bots/{id}/cards) — порт UX platform cards под Impulse/Bybit. -->
+<html lang="ru">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Карточки · Trading</title>
+  <link rel="stylesheet" href="/static/app.css?v=ui-flat2" />
+</head>
+<body class="page-cards">
+  <header class="top">
+    <div class="row">
+      <nav id="main-nav" class="main-nav"></nav>
+      <span class="brand-sep">/</span>
+      <div class="brand" id="bot-name">Bot</div>
+      <span class="pill" id="bot-mode">—</span>
+    </div>
+    <div class="row">
+      <a class="btn secondary" id="link-bot" href="#">График бота</a>
+      <a class="btn secondary" id="link-settings" href="#">Настройки</a>
+      <label class="cards-sound-label">
+        <input type="checkbox" id="cards-sound-toggle" />
+        <span>Звук</span>
+      </label>
+      <!-- Без aria-live на видимом meta: Chrome при poll может скроллить к live-region. -->
+      <span class="muted" id="cards-meta">Обновление: —</span>
+    </div>
+  </header>
+
+  <main class="wrap cards-page">
+    <div class="cards-page-head row between">
+      <div>
+        <h1 id="cards-title">Карточки</h1>
+        <p class="hint">Открытые сделки бота. Клик — детали; «Закрыть» — market close.</p>
+      </div>
+    </div>
+
+    <!-- aria-live только на meta: на всей сетке Chrome при poll кидает скролл вверх. -->
+    <div id="cards-grid" class="cards-grid">
+      <div class="cards-empty">Загрузка карточек…</div>
+    </div>
+  </main>
+
+  <!-- Модалка: снимок данных на момент открытия (без live-обновления внутри). -->
+  <div id="card-modal" class="card-modal" hidden aria-hidden="true">
+    <div class="card-modal-backdrop" id="card-modal-backdrop"></div>
+    <div class="card-modal-dialog" role="dialog" aria-modal="true" aria-labelledby="card-modal-title">
+      <button type="button" class="card-modal-close" id="card-modal-close" aria-label="Закрыть">×</button>
+      <div class="card-modal-body">
+        <div class="card-modal-chart">
+          <img id="card-modal-chart-img" alt="График сделки" />
+        </div>
+        <div class="card-modal-info">
+          <h2 id="card-modal-title"></h2>
+          <dl class="card-modal-dl">
+            <div><dt>Пара</dt><dd><a id="card-modal-pair" href="#"></a></dd></div>
+            <div><dt>Направление</dt><dd id="card-modal-side"></dd></div>
+            <div><dt>Режим</dt><dd id="card-modal-mode"></dd></div>
+            <div><dt>ТФ</dt><dd id="card-modal-tf"></dd></div>
+            <div><dt>Вход</dt><dd id="card-modal-entry" class="mono"></dd></div>
+            <div><dt>Текущая</dt><dd id="card-modal-current" class="mono"></dd></div>
+            <div><dt>PnL %</dt><dd id="card-modal-pnl"></dd></div>
+            <div><dt>BE / SL / TP</dt><dd id="card-modal-sltp" class="mono"></dd></div>
+            <div><dt>Активна</dt><dd id="card-modal-active"></dd></div>
+            <div><dt>Статус</dt><dd id="card-modal-status"></dd></div>
+          </dl>
+          <div class="card-modal-strategy">
+            <div id="card-modal-strategy-title" class="card-strategy-title"></div>
+            <p id="card-modal-strategy-text" class="card-strategy-narrative"></p>
+          </div>
+          <div id="card-modal-technical" class="card-technical"></div>
+          <div class="card-modal-actions">
+            <button type="button" class="btn mt-sell" id="card-modal-close-trade">Закрыть сделку</button>
+            <a class="btn secondary" id="card-modal-goto" href="#">На график</a>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <script src="/static/nav.js?v=nav7"></script>
+  <script src="/static/bot-cards.js?v=chart-be-set1"></script>
+</body>
+</html>

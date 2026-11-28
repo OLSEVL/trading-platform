@@ -17,7 +17,15 @@ import pymysql
 from pymysql.cursors import DictCursor
 from pymysql.err import IntegrityError
 
-from impulse_platform.domain import BotRecord, BotSettings, BotTrade, ImpulseSignal
+from impulse_platform.domain import (
+    BotRecord,
+    BotSettings,
+    BotSignal,
+    BotTrade,
+    ImpulseSignal,
+    parse_bot_signal,
+)
+from impulse_platform.prefs import HISTORY_DAYS_DEFAULT, normalize_platform_settings
 
 
 class BotsRepository:
@@ -123,12 +131,95 @@ class BotsRepository:
                             pnl_usdt DOUBLE NULL,
                             entry_ts BIGINT NOT NULL,
                             exit_ts BIGINT NULL,
+                            exit_bar_time BIGINT NULL,
                             entry_bar_time BIGINT NOT NULL,
                             exit_reason VARCHAR(64) NULL,
                             strategy_id VARCHAR(128) NULL,
                             signal_label VARCHAR(255) NULL,
                             exchange_order_id VARCHAR(128) NULL,
                             KEY idx_trades_bot_status (bot_id, status)
+                        ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4
+                        """
+                    )
+                    # Индексы для ленты/аналитики (идемпотентно — игнор duplicate key name).
+                    for ddl in (
+                        "CREATE INDEX idx_trades_entry_ts ON trades (entry_ts)",
+                        "CREATE INDEX idx_trades_status_entry ON trades (status, entry_ts)",
+                        # История /bots/trades: фильтр bot_id + ORDER BY entry_ts DESC.
+                        "CREATE INDEX idx_trades_bot_entry ON trades (bot_id, entry_ts)",
+                    ):
+                        try:
+                            cur.execute(ddl)
+                        except Exception:  # noqa: BLE001
+                            pass
+                    # Колонки защиты SL (BE / two_step / trail) — идемпотентно.
+                    for ddl in (
+                        "ALTER TABLE trades ADD COLUMN sl_be_moved TINYINT NOT NULL DEFAULT 0",
+                        "ALTER TABLE trades ADD COLUMN sl_be_step TINYINT NOT NULL DEFAULT 0",
+                        "ALTER TABLE trades ADD COLUMN sl_be_moved_ts BIGINT NULL",
+                        "ALTER TABLE trades ADD COLUMN initial_sl DOUBLE NULL",
+                        "ALTER TABLE trades ADD COLUMN sl_trail_extreme DOUBLE NULL",
+                        # Комиссия и gross — pnl_usdt хранит нетто (см. domain.BotTrade).
+                        "ALTER TABLE trades ADD COLUMN fee_usdt DOUBLE NULL",
+                        "ALTER TABLE trades ADD COLUMN gross_pnl_usdt DOUBLE NULL",
+                        # Ставка комиссии на сторону входа (maker/taker), фактически применённая.
+                        "ALTER TABLE trades ADD COLUMN entry_fee_rate DOUBLE NULL",
+                        # Время бара выхода (exit_ts теперь wall-clock, как entry_ts).
+                        "ALTER TABLE trades ADD COLUMN exit_bar_time BIGINT NULL",
+                    ):
+                        try:
+                            cur.execute(ddl)
+                        except Exception:  # noqa: BLE001 — колонка уже есть
+                            pass
+                    cur.execute(
+                        """
+                        CREATE TABLE IF NOT EXISTS backtest_runs (
+                            id VARCHAR(32) PRIMARY KEY,
+                            bot_id VARCHAR(32) NOT NULL,
+                            status VARCHAR(32) NOT NULL,
+                            progress_pct DOUBLE NOT NULL DEFAULT 0,
+                            from_ts BIGINT NOT NULL,
+                            to_ts BIGINT NOT NULL,
+                            params_json MEDIUMTEXT NOT NULL,
+                            summary_json MEDIUMTEXT NULL,
+                            error_text TEXT NULL,
+                            created_at BIGINT NOT NULL,
+                            updated_at BIGINT NOT NULL,
+                            KEY idx_bt_runs_bot (bot_id, created_at)
+                        ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4
+                        """
+                    )
+                    cur.execute(
+                        """
+                        CREATE TABLE IF NOT EXISTS backtest_trades (
+                            id VARCHAR(32) PRIMARY KEY,
+                            run_id VARCHAR(32) NOT NULL,
+                            bot_id VARCHAR(32) NOT NULL,
+                            symbol VARCHAR(64) NOT NULL,
+                            side VARCHAR(16) NOT NULL,
+                            entry_price DOUBLE NOT NULL,
+                            exit_price DOUBLE NULL,
+                            qty DOUBLE NOT NULL,
+                            sl DOUBLE NULL,
+                            tp DOUBLE NULL,
+                            pnl_usdt DOUBLE NULL,
+                            entry_ts BIGINT NOT NULL,
+                            exit_ts BIGINT NULL,
+                            entry_bar_time BIGINT NOT NULL,
+                            exit_reason VARCHAR(64) NULL,
+                            strategy_id VARCHAR(128) NULL,
+                            signal_label VARCHAR(255) NULL,
+                            KEY idx_bt_trades_run (run_id, entry_ts)
+                        ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4
+                        """
+                    )
+                    # Одна строка id=1 — общие настройки платформы (глубина истории и т.д.).
+                    cur.execute(
+                        """
+                        CREATE TABLE IF NOT EXISTS platform_settings (
+                            id TINYINT PRIMARY KEY,
+                            settings_json MEDIUMTEXT NOT NULL,
+                            updated_at BIGINT NOT NULL
                         ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4
                         """
                     )
@@ -177,28 +268,99 @@ class BotsRepository:
                 conn.close()
 
     def get(self, bot_id: str) -> BotRecord | None:
-        with self._lock:
-            conn = self._connect()
-            try:
-                with conn.cursor() as cur:
-                    cur.execute("SELECT * FROM bots WHERE id = %s", (bot_id,))
-                    row = cur.fetchone()
-            finally:
-                conn.close()
+        # Read-only без RLock — скан держит lock на save() большого scanned_json.
+        conn = self._connect()
+        try:
+            with conn.cursor() as cur:
+                cur.execute("SELECT * FROM bots WHERE id = %s", (bot_id,))
+                row = cur.fetchone()
+        finally:
+            conn.close()
         if row is None:
             return None
         return self._row_to_record(row)
 
     def list_bots(self) -> list[BotRecord]:
-        with self._lock:
-            conn = self._connect()
-            try:
-                with conn.cursor() as cur:
-                    cur.execute("SELECT * FROM bots ORDER BY id")
-                    rows = cur.fetchall()
-            finally:
-                conn.close()
+        """Список без scanned_json/signals_json — они раздувают /api/bots до сотен КБ."""
+        conn = self._connect()
+        try:
+            with conn.cursor() as cur:
+                cur.execute(
+                    "SELECT id, settings_json, status, selected_symbol, last_error FROM bots ORDER BY id"
+                )
+                rows = cur.fetchall()
+        finally:
+            conn.close()
         return [self._row_to_record(r) for r in rows]
+
+    def list_bots_overview(self, *, from_ts: int) -> list[dict[str, Any]]:
+        """Карточки /bots: имя/статус/число пар + WR 24ч, без тяжёлой аналитики и без lock."""
+        conn = self._connect()
+        try:
+            with conn.cursor() as cur:
+                try:
+                    cur.execute(
+                        """
+                        SELECT id, settings_json, status,
+                               COALESCE(JSON_LENGTH(scanned_json), 0) AS pairs_count
+                        FROM bots ORDER BY id
+                        """
+                    )
+                except Exception:  # noqa: BLE001 — TEXT без JSON-типа
+                    cur.execute(
+                        "SELECT id, settings_json, status, 0 AS pairs_count FROM bots ORDER BY id"
+                    )
+                bots = cur.fetchall() or []
+                cur.execute(
+                    """
+                    SELECT bot_id,
+                           SUM(pnl_usdt > 0) AS wins,
+                           SUM(pnl_usdt < 0) AS losses
+                    FROM trades
+                    WHERE status = 'closed' AND pnl_usdt IS NOT NULL AND entry_ts >= %s
+                    GROUP BY bot_id
+                    """,
+                    (int(from_ts),),
+                )
+                wr_rows = cur.fetchall() or []
+                # Сколько сделок сейчас в работе (status=open) — для карточек /bots
+                cur.execute(
+                    """
+                    SELECT bot_id, COUNT(*) AS open_count
+                    FROM trades
+                    WHERE status = 'open'
+                    GROUP BY bot_id
+                    """
+                )
+                open_rows = cur.fetchall() or []
+        finally:
+            conn.close()
+        wr_map = {r["bot_id"]: r for r in wr_rows}
+        open_map = {r["bot_id"]: int(r.get("open_count") or 0) for r in open_rows}
+        out: list[dict[str, Any]] = []
+        for row in bots:
+            settings = BotSettings.model_validate_json(row["settings_json"])
+            w = wr_map.get(row["id"]) or {}
+            wins = int(w.get("wins") or 0)
+            losses = int(w.get("losses") or 0)
+            tot = wins + losses
+            out.append(
+                {
+                    "id": row["id"],
+                    "name": settings.name,
+                    "status": row["status"],
+                    "trading_mode": settings.trading_mode.value
+                    if hasattr(settings.trading_mode, "value")
+                    else str(settings.trading_mode),
+                    "strategy": getattr(settings, "strategy", None) or "impulse",
+                    "pairs_count": int(row.get("pairs_count") or 0),
+                    "open_count": open_map.get(row["id"], 0),
+                    "wins": wins,
+                    "losses": losses,
+                    "winrate": round(100.0 * wins / tot, 1) if tot else None,
+                }
+            )
+        return out
 
     def delete(self, bot_id: str) -> bool:
         with self._lock:
@@ -214,17 +376,19 @@ class BotsRepository:
             finally:
                 conn.close()
 
-    def append_signal(self, bot_id: str, signal: ImpulseSignal) -> bool:
+    def append_signal(self, bot_id: str, signal: BotSignal | ImpulseSignal) -> bool:
         """
         Дедуп по (symbol, strategy_id, signal_timestamp, side, is_prev).
         Пишет в кольцо recent_signals И в таблицу signals.
+        Принимает ImpulseSignal и расширенные Rdn*-сигналы (BotSignal).
         """
         bot = self.get(bot_id)
         if bot is None:
             return False
+        is_prev = bool(getattr(signal, "is_prev", False))
         dedupe = (
             f"{signal.symbol}|{signal.strategy_id}|{int(signal.signal_timestamp)}|"
-            f"{signal.side}|{'p' if signal.is_prev else 'l'}"
+            f"{signal.side}|{'p' if is_prev else 'l'}"
         )
         with self._lock:
             conn = self._connect()
@@ -255,7 +419,7 @@ class BotsRepository:
         self.save(bot)
         return True
 
-    def list_signals(self, bot_id: str, *, limit: int = 200) -> list[ImpulseSignal]:
+    def list_signals(self, bot_id: str, *, limit: int = 200) -> list[BotSignal]:
         with self._lock:
             conn = self._connect()
             try:
@@ -272,10 +436,10 @@ class BotsRepository:
                     rows = cur.fetchall()
             finally:
                 conn.close()
-        out: list[ImpulseSignal] = []
+        out: list[BotSignal] = []
         for r in rows:
             try:
-                out.append(ImpulseSignal.model_validate_json(r["payload_json"]))
+                out.append(parse_bot_signal(r["payload_json"]))
             except Exception:  # noqa: BLE001
                 continue
         return out
@@ -291,9 +455,11 @@ class BotsRepository:
                         """
                         INSERT INTO trades (
                             id, bot_id, symbol, side, mode, status, qty, entry_price, exit_price,
-                            sl, tp, pnl_usdt, entry_ts, exit_ts, entry_bar_time, exit_reason,
-                            strategy_id, signal_label, exchange_order_id
-                        ) VALUES (%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s)
+                            sl, tp, pnl_usdt, gross_pnl_usdt, fee_usdt, entry_fee_rate,
+                            entry_ts, exit_ts, exit_bar_time, entry_bar_time, exit_reason,
+                            strategy_id, signal_label, exchange_order_id,
+                            sl_be_moved, sl_be_step, sl_be_moved_ts, initial_sl, sl_trail_extreme
+                        ) VALUES (%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s)
                         """,
                         (
                             trade.id,
@@ -308,13 +474,22 @@ class BotsRepository:
                             trade.sl,
                             trade.tp,
                             trade.pnl_usdt,
+                            trade.gross_pnl_usdt,
+                            trade.fee_usdt,
+                            trade.entry_fee_rate,
                             trade.entry_ts,
                             trade.exit_ts,
+                            trade.exit_bar_time,
                             trade.entry_bar_time,
                             trade.exit_reason,
                             trade.strategy_id,
                             trade.signal_label,
                             trade.exchange_order_id,
+                            1 if trade.sl_be_moved else 0,
+                            int(trade.sl_be_step or 0),
+                            trade.sl_be_moved_ts,
+                            trade.initial_sl,
+                            trade.sl_trail_extreme,
                         ),
                     )
                 conn.commit()
@@ -329,23 +504,47 @@ class BotsRepository:
                     cur.execute(
                         """
                         UPDATE trades SET
-                            status=%s, exit_price=%s, pnl_usdt=%s, exit_ts=%s, exit_reason=%s,
-                            exchange_order_id=%s
+                            status=%s, exit_price=%s, pnl_usdt=%s, gross_pnl_usdt=%s, fee_usdt=%s,
+                            entry_fee_rate=%s, exit_ts=%s, exit_bar_time=%s, exit_reason=%s,
+                            exchange_order_id=%s, sl=%s, sl_be_moved=%s, sl_be_step=%s,
+                            sl_be_moved_ts=%s, initial_sl=%s, sl_trail_extreme=%s
                         WHERE id=%s
                         """,
                         (
                             trade.status,
                             trade.exit_price,
                             trade.pnl_usdt,
+                            trade.gross_pnl_usdt,
+                            trade.fee_usdt,
+                            trade.entry_fee_rate,
                             trade.exit_ts,
+                            trade.exit_bar_time,
                             trade.exit_reason,
                             trade.exchange_order_id,
+                            trade.sl,
+                            1 if trade.sl_be_moved else 0,
+                            int(trade.sl_be_step or 0),
+                            trade.sl_be_moved_ts,
+                            trade.initial_sl,
+                            trade.sl_trail_extreme,
                             trade.id,
                         ),
                     )
                 conn.commit()
             finally:
                 conn.close()
+
+    def get_trade(self, trade_id: str) -> BotTrade | None:
+        """Одна сделка по id (для ручного закрытия)."""
+        with self._lock:
+            conn = self._connect()
+            try:
+                with conn.cursor() as cur:
+                    cur.execute("SELECT * FROM trades WHERE id = %s LIMIT 1", (trade_id,))
+                    row = cur.fetchone()
+            finally:
+                conn.close()
+        return self._row_to_trade(row) if row else None
 
     def list_trades(
         self,
@@ -365,34 +564,451 @@ class BotsRepository:
             args.append(symbol.upper())
         q += " ORDER BY entry_ts DESC LIMIT %s"
         args.append(max(1, min(2000, limit)))
-        with self._lock:
-            conn = self._connect()
-            try:
-                with conn.cursor() as cur:
-                    cur.execute(q, args)
-                    rows = cur.fetchall()
-            finally:
-                conn.close()
+        # Read-only без RLock: скан 3 ботов × 8 workers × 830 пар иначе
+        # сериализуется в ~7 мин круг (было ~7с на тёплом cache). Каждое
+        # чтение — своё короткое соединение, как overview/analytics.
+        conn = self._connect()
+        try:
+            with conn.cursor() as cur:
+                cur.execute(q, args)
+                rows = cur.fetchall()
+        finally:
+            conn.close()
         return [self._row_to_trade(r) for r in rows]
 
     def daily_realized_pnl(self, bot_id: str) -> float:
         """Сумма pnl_usdt закрытых сделок за текущие UTC-сутки."""
         day_start = int(time.time()) // 86400 * 86400
-        with self._lock:
-            conn = self._connect()
-            try:
-                with conn.cursor() as cur:
-                    cur.execute(
-                        """
-                        SELECT COALESCE(SUM(pnl_usdt), 0) AS s FROM trades
-                        WHERE bot_id = %s AND status = 'closed' AND exit_ts >= %s
-                        """,
-                        (bot_id, day_start),
-                    )
-                    row = cur.fetchone()
-            finally:
-                conn.close()
+        # Read-only без RLock — can_open из scan-workers не должен сериализоваться.
+        conn = self._connect()
+        try:
+            with conn.cursor() as cur:
+                cur.execute(
+                    """
+                    SELECT COALESCE(SUM(pnl_usdt), 0) AS s FROM trades
+                    WHERE bot_id = %s AND status = 'closed' AND exit_ts >= %s
+                    """,
+                    (bot_id, day_start),
+                )
+                row = cur.fetchone()
+        finally:
+            conn.close()
         return float(row["s"] if row else 0)
+
+    def total_realized_pnl(self, bot_id: str) -> float:
+        """Сумма pnl_usdt всех закрытых сделок бота (для эмуляции баланса)."""
+        conn = self._connect()
+        try:
+            with conn.cursor() as cur:
+                cur.execute(
+                    """
+                    SELECT COALESCE(SUM(pnl_usdt), 0) AS s FROM trades
+                    WHERE bot_id = %s AND status = 'closed' AND pnl_usdt IS NOT NULL
+                    """,
+                    (bot_id,),
+                )
+                row = cur.fetchone()
+        finally:
+            conn.close()
+        return float(row["s"] if row else 0)
+
+    def list_closed_trades_for_analytics(
+        self,
+        *,
+        from_ts: int,
+        bot_id: str | None = None,
+        limit: int = 50000,
+    ) -> list[dict[str, Any]]:
+        """Закрытые сделки с PnL для аналитики (лёгкий dict, без полной модели).
+
+        from_ts — unix entry_ts нижней границы окна. bot_id=None → все боты.
+        """
+        q = (
+            "SELECT bot_id, symbol, entry_ts, pnl_usdt, gross_pnl_usdt, fee_usdt, "
+            "qty, entry_price FROM trades "
+            "WHERE status = 'closed' AND pnl_usdt IS NOT NULL AND entry_ts >= %s"
+        )
+        args: list[Any] = [int(from_ts)]
+        if bot_id:
+            q += " AND bot_id = %s"
+            args.append(bot_id)
+        q += " ORDER BY entry_ts ASC LIMIT %s"
+        args.append(max(1, min(200000, int(limit))))
+        conn = self._connect()
+        try:
+            with conn.cursor() as cur:
+                cur.execute(q, args)
+                rows = cur.fetchall()
+        finally:
+            conn.close()
+        return [
+            {
+                "bot_id": r["bot_id"],
+                "symbol": r["symbol"],
+                "entry_ts": int(r["entry_ts"] or 0),
+                "pnl_usdt": float(r["pnl_usdt"]),
+                # fee_usdt задан у новых строк (pnl_usdt=нетто); NULL у исторических (gross).
+                "gross_pnl_usdt": (
+                    float(r["gross_pnl_usdt"])
+                    if r.get("gross_pnl_usdt") is not None
+                    else None
+                ),
+                "fee_usdt": float(r["fee_usdt"]) if r.get("fee_usdt") is not None else None,
+                # Нужны для комиссии: notional = qty × entry_price.
+                "qty": float(r.get("qty") or 0.0),
+                "entry_price": float(r.get("entry_price") or 0.0),
+            }
+            for r in rows
+        ]
+
+    def sum_closed_pnl_before(
+        self, before_ts: int, fee_rate_by_bot: dict[str, float] | None = None
+    ) -> dict[str, float]:
+        """Нетто-PnL закрытых сделок с entry_ts < before_ts, по bot_id.
+
+        Это левый край кривой баланса на /bots/analytics: стартовый депозит
+        плюс всё, что уже реализовано до окна. Одним GROUP BY, без выгрузки
+        строк истории (окно и так тянет list_closed_trades_for_analytics).
+        entry_ts, а не exit_ts — та же ось, что у бакетов winrate.
+
+        Комиссия за круг = 2 × fee_rate × Σ(qty×entry_price); ставка берётся
+        из fee_rate_by_bot[bot_id], иначе 0 (тогда возвращается gross-PnL).
+        """
+        conn = self._connect()
+        try:
+            with conn.cursor() as cur:
+                cur.execute(
+                    """
+                    SELECT bot_id, COALESCE(SUM(pnl_usdt), 0) AS s,
+                           COALESCE(SUM(COALESCE(qty, 0) * COALESCE(entry_price, 0)), 0) AS notional
+                    FROM trades
+                    WHERE status = 'closed' AND pnl_usdt IS NOT NULL AND entry_ts < %s
+                    GROUP BY bot_id
+                    """,
+                    (int(before_ts),),
+                )
+                rows = cur.fetchall()
+        finally:
+            conn.close()
+        fees = {str(k): float(v or 0.0) for k, v in (fee_rate_by_bot or {}).items()}
+        return {
+            str(r["bot_id"]): float(r["s"] or 0.0)
+            - 2.0 * fees.get(str(r["bot_id"]), 0.0) * float(r["notional"] or 0.0)
+            for r in rows
+        }
+
+    def list_live_trades(
+        self,
+        *,
+        from_ts: int,
+        limit: int = 200,
+    ) -> list[BotTrade]:
+        """Лента сделок: open + закрытые с entry_ts ≥ from_ts (все боты).
+
+        Сортировка: сначала по entry_ts DESC (как platform latest created_at).
+        """
+        # Два запроса по индексам вместо OR full-scan: окно + все open.
+        # Без self._lock: read-only + своё соединение — иначе continuous-scan
+        # держит RLock и poll ленты (1с) ждёт секунды.
+        lim = max(1, min(500, int(limit)))
+        from_ts_i = int(from_ts)
+        conn = self._connect()
+        try:
+            with conn.cursor() as cur:
+                cur.execute(
+                    "SELECT * FROM trades WHERE entry_ts >= %s "
+                    "ORDER BY entry_ts DESC LIMIT %s",
+                    (from_ts_i, lim),
+                )
+                recent = cur.fetchall()
+                cur.execute(
+                    "SELECT * FROM trades WHERE status = 'open' AND entry_ts < %s "
+                    "ORDER BY entry_ts DESC LIMIT %s",
+                    (from_ts_i, lim),
+                )
+                opens = cur.fetchall()
+        finally:
+            conn.close()
+        by_id: dict[str, Any] = {}
+        for r in list(opens) + list(recent):
+            by_id[str(r["id"])] = r
+        rows = sorted(
+            by_id.values(),
+            key=lambda r: int(r.get("entry_ts") or 0),
+            reverse=True,
+        )[:lim]
+        return [self._row_to_trade(r) for r in rows]
+
+    def list_trade_history(
+        self,
+        *,
+        bot_id: str | None = None,
+        result: str | None = None,
+        trade_id: str | None = None,
+        page: int = 1,
+        per_page: int = 50,
+    ) -> tuple[list[BotTrade], int]:
+        """История сделок (порт platform /bots/trades): вся БД, пагинация.
+
+        Фильтры на SQL (не клиент):
+        - bot_id — один бот;
+        - result — pending|win|loss|draw по status/pnl_usdt (как live-trades);
+        - trade_id — точечный переход с графика (?trade_id=).
+
+        Возвращает (строки страницы, total). Без RLock — read-only.
+        """
+        page_i = max(1, int(page))
+        per_i = max(1, min(200, int(per_page)))
+        offset = (page_i - 1) * per_i
+
+        where: list[str] = ["1=1"]
+        args: list[Any] = []
+
+        # Точечный id — как platform whereKey: одна строка, фильтры бота/result не нужны.
+        tid = (trade_id or "").strip()
+        if tid:
+            where = ["id = %s"]
+            args = [tid]
+        else:
+            if bot_id:
+                where.append("bot_id = %s")
+                args.append(str(bot_id))
+            r = (result or "").strip().lower()
+            if r == "pending":
+                # Open или closed без PnL — ещё нет итога.
+                where.append("(status = 'open' OR (status = 'closed' AND pnl_usdt IS NULL))")
+            elif r == "win":
+                where.append("status = 'closed' AND pnl_usdt > 0")
+            elif r == "loss":
+                where.append("status = 'closed' AND pnl_usdt < 0")
+            elif r == "draw":
+                where.append("status = 'closed' AND pnl_usdt = 0")
+
+        where_sql = " AND ".join(where)
+        conn = self._connect()
+        try:
+            with conn.cursor() as cur:
+                cur.execute(f"SELECT COUNT(*) AS c FROM trades WHERE {where_sql}", args)
+                total = int((cur.fetchone() or {}).get("c") or 0)
+                cur.execute(
+                    f"SELECT * FROM trades WHERE {where_sql} "
+                    f"ORDER BY entry_ts DESC LIMIT %s OFFSET %s",
+                    [*args, per_i, offset],
+                )
+                rows = cur.fetchall()
+        finally:
+            conn.close()
+        return [self._row_to_trade(r) for r in rows], total
+
+    def bot_name_map(self) -> dict[str, str]:
+        """id → name без глобального RLock (для ленты/аналитики UI)."""
+        conn = self._connect()
+        try:
+            with conn.cursor() as cur:
+                cur.execute("SELECT id, settings_json FROM bots")
+                rows = cur.fetchall()
+        finally:
+            conn.close()
+        out: dict[str, str] = {}
+        for r in rows:
+            try:
+                settings = BotSettings.model_validate_json(r["settings_json"] or "{}")
+                out[str(r["id"])] = settings.name
+            except Exception:  # noqa: BLE001
+                out[str(r["id"])] = str(r["id"])
+        return out
+
+    def create_backtest_run(
+        self,
+        bot_id: str,
+        *,
+        from_ts: int,
+        to_ts: int,
+        params: dict[str, Any],
+    ) -> dict[str, Any]:
+        now = int(time.time())
+        run_id = str(uuid.uuid4())[:12]
+        row = {
+            "id": run_id,
+            "bot_id": bot_id,
+            "status": "queued",
+            "progress_pct": 0.0,
+            "from_ts": int(from_ts),
+            "to_ts": int(to_ts),
+            "params_json": json.dumps(params),
+            "summary_json": None,
+            "error_text": None,
+            "created_at": now,
+            "updated_at": now,
+        }
+        conn = self._connect()
+        try:
+            with conn.cursor() as cur:
+                cur.execute(
+                    """
+                    INSERT INTO backtest_runs
+                    (id, bot_id, status, progress_pct, from_ts, to_ts, params_json,
+                     summary_json, error_text, created_at, updated_at)
+                    VALUES (%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s)
+                    """,
+                    (
+                        row["id"],
+                        row["bot_id"],
+                        row["status"],
+                        row["progress_pct"],
+                        row["from_ts"],
+                        row["to_ts"],
+                        row["params_json"],
+                        None,
+                        None,
+                        now,
+                        now,
+                    ),
+                )
+            conn.commit()
+        finally:
+            conn.close()
+        return self.get_backtest_run(run_id) or row
+
+    def get_backtest_run(self, run_id: str) -> dict[str, Any] | None:
+        conn = self._connect()
+        try:
+            with conn.cursor() as cur:
+                cur.execute("SELECT * FROM backtest_runs WHERE id = %s LIMIT 1", (run_id,))
+                row = cur.fetchone()
+        finally:
+            conn.close()
+        return self._row_to_bt_run(row) if row else None
+
+    def list_backtest_runs(self, bot_id: str, limit: int = 30) -> list[dict[str, Any]]:
+        conn = self._connect()
+        try:
+            with conn.cursor() as cur:
+                cur.execute(
+                    "SELECT * FROM backtest_runs WHERE bot_id = %s "
+                    "ORDER BY created_at DESC LIMIT %s",
+                    (bot_id, max(1, min(100, int(limit)))),
+                )
+                rows = cur.fetchall()
+        finally:
+            conn.close()
+        return [self._row_to_bt_run(r) for r in rows]
+
+    def update_backtest_run(self, run_id: str, **fields: Any) -> None:
+        if not fields:
+            return
+        fields = {**fields, "updated_at": int(time.time())}
+        if "params" in fields and "params_json" not in fields:
+            fields["params_json"] = json.dumps(fields.pop("params"))
+        if "summary" in fields and "summary_json" not in fields:
+            fields["summary_json"] = json.dumps(fields.pop("summary"))
+        cols = []
+        args: list[Any] = []
+        for k, v in fields.items():
+            cols.append(f"{k}=%s")
+            args.append(v)
+        args.append(run_id)
+        conn = self._connect()
+        try:
+            with conn.cursor() as cur:
+                cur.execute(
+                    f"UPDATE backtest_runs SET {', '.join(cols)} WHERE id=%s",
+                    args,
+                )
+            conn.commit()
+        finally:
+            conn.close()
+
+    def insert_backtest_trades(self, run_id: str, bot_id: str, trades: list[dict[str, Any]]) -> None:
+        if not trades:
+            return
+        sql = """
+            INSERT INTO backtest_trades
+            (id, run_id, bot_id, symbol, side, entry_price, exit_price, qty,
+             sl, tp, pnl_usdt, entry_ts, exit_ts, entry_bar_time, exit_reason,
+             strategy_id, signal_label)
+            VALUES (%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s)
+        """
+        rows = [
+            (
+                str(uuid.uuid4())[:12],
+                run_id,
+                bot_id,
+                t.get("symbol"),
+                t.get("side"),
+                t.get("entry_price"),
+                t.get("exit_price"),
+                t.get("qty") or 0,
+                t.get("sl"),
+                t.get("tp"),
+                t.get("pnl_usdt"),
+                int(t.get("entry_ts") or 0),
+                t.get("exit_ts"),
+                int(t.get("entry_bar_time") or 0),
+                t.get("exit_reason"),
+                t.get("strategy_id") or "",
+                t.get("signal_label") or "",
+            )
+            for t in trades
+        ]
+        conn = self._connect()
+        try:
+            with conn.cursor() as cur:
+                cur.executemany(sql, rows)
+            conn.commit()
+        finally:
+            conn.close()
+
+    def list_backtest_trades(self, run_id: str, limit: int = 500) -> list[dict[str, Any]]:
+        conn = self._connect()
+        try:
+            with conn.cursor() as cur:
+                cur.execute(
+                    "SELECT * FROM backtest_trades WHERE run_id = %s "
+                    "ORDER BY entry_ts DESC LIMIT %s",
+                    (run_id, max(1, min(2000, int(limit)))),
+                )
+                rows = cur.fetchall()
+        finally:
+            conn.close()
+        return [dict(r) for r in rows]
+
+    def delete_backtest_run(self, run_id: str) -> None:
+        conn = self._connect()
+        try:
+            with conn.cursor() as cur:
+                cur.execute("DELETE FROM backtest_trades WHERE run_id = %s", (run_id,))
+                cur.execute("DELETE FROM backtest_runs WHERE id = %s", (run_id,))
+            conn.commit()
+        finally:
+            conn.close()
+
+    @staticmethod
+    def _row_to_bt_run(row: Mapping[str, Any]) -> dict[str, Any]:
+        params = {}
+        summary = None
+        try:
+            params = json.loads(row["params_json"] or "{}")
+        except Exception:  # noqa: BLE001
+            params = {}
+        try:
+            if row.get("summary_json"):
+                summary = json.loads(row["summary_json"])
+        except Exception:  # noqa: BLE001
+            summary = None
+        return {
+            "id": row["id"],
+            "bot_id": row["bot_id"],
+            "status": row["status"],
+            "progress_pct": float(row["progress_pct"] or 0),
+            "from_ts": int(row["from_ts"]),
+            "to_ts": int(row["to_ts"]),
+            "params": params,
+            "summary": summary,
+            "error_text": row.get("error_text"),
+            "created_at": int(row["created_at"]),
+            "updated_at": int(row["updated_at"]),
+        }
 
     @staticmethod
     def _row_to_trade(row: Mapping[str, Any]) -> BotTrade:
@@ -409,20 +1025,37 @@ class BotsRepository:
             sl=row["sl"],
             tp=row["tp"],
             pnl_usdt=row["pnl_usdt"],
+            gross_pnl_usdt=(
+                float(row["gross_pnl_usdt"]) if row.get("gross_pnl_usdt") is not None else None
+            ),
+            fee_usdt=float(row["fee_usdt"]) if row.get("fee_usdt") is not None else None,
+            entry_fee_rate=(
+                float(row["entry_fee_rate"]) if row.get("entry_fee_rate") is not None else None
+            ),
             entry_ts=row["entry_ts"],
             exit_ts=row["exit_ts"],
+            exit_bar_time=(
+                int(row["exit_bar_time"]) if row.get("exit_bar_time") is not None else None
+            ),
             entry_bar_time=row["entry_bar_time"],
             exit_reason=row["exit_reason"],
             strategy_id=row["strategy_id"] or "",
             signal_label=row["signal_label"] or "",
             exchange_order_id=row["exchange_order_id"],
+            sl_be_moved=bool(row.get("sl_be_moved") or 0),
+            sl_be_step=int(row.get("sl_be_step") or 0),
+            sl_be_moved_ts=int(row["sl_be_moved_ts"]) if row.get("sl_be_moved_ts") else None,
+            initial_sl=float(row["initial_sl"]) if row.get("initial_sl") is not None else None,
+            sl_trail_extreme=(
+                float(row["sl_trail_extreme"]) if row.get("sl_trail_extreme") is not None else None
+            ),
         )
 
     @staticmethod
     def _row_to_record(row: Mapping[str, Any]) -> BotRecord:
         settings = BotSettings.model_validate_json(row["settings_json"])
-        signals_raw = json.loads(row["signals_json"] or "[]")
-        scanned = json.loads(row["scanned_json"] or "[]")
+        signals_raw = json.loads(row.get("signals_json") or "[]")
+        scanned = json.loads(row.get("scanned_json") or "[]")
         return BotRecord(
             id=row["id"],
             settings=settings,
@@ -430,5 +1063,47 @@ class BotsRepository:
             selected_symbol=row["selected_symbol"],
             last_error=row["last_error"],
             scanned_symbols=list(scanned),
-            recent_signals=[ImpulseSignal.model_validate(s) for s in signals_raw],
+            recent_signals=[parse_bot_signal(s) for s in signals_raw if isinstance(s, dict)],
         )
+
+    def get_platform_settings(self) -> dict[str, Any]:
+        """Читает singleton id=1; пусто → дефолт 30 суток и запись в БД."""
+        conn = self._connect()
+        try:
+            with conn.cursor() as cur:
+                cur.execute("SELECT settings_json FROM platform_settings WHERE id=1")
+                row = cur.fetchone()
+            if not row:
+                prefs = normalize_platform_settings({"history_days": HISTORY_DAYS_DEFAULT})
+                self.save_platform_settings(prefs)
+                return prefs
+            try:
+                raw = json.loads(row["settings_json"] or "{}")
+            except json.JSONDecodeError:
+                raw = {}
+            return normalize_platform_settings(raw)
+        finally:
+            conn.close()
+
+    def save_platform_settings(self, prefs: dict[str, Any]) -> dict[str, Any]:
+        """UPSERT общих настроек. Возвращает нормализованный dict."""
+        out = normalize_platform_settings(prefs)
+        now = int(time.time())
+        payload = json.dumps(out, ensure_ascii=False)
+        conn = self._connect()
+        try:
+            with conn.cursor() as cur:
+                cur.execute(
+                    """
+                    INSERT INTO platform_settings (id, settings_json, updated_at)
+                    VALUES (1, %s, %s)
+                    ON DUPLICATE KEY UPDATE
+                        settings_json=VALUES(settings_json),
+                        updated_at=VALUES(updated_at)
+                    """,
+                    (payload, now),
+                )
+            conn.commit()
+        finally:
+            conn.close()
+        return out

@@ -142,12 +142,21 @@ def aggregate_m1_to_tf(m1: list[Candle], tf_seconds: int) -> list[Candle]:
         h = float(row.get("high") or 0)
         l = float(row.get("low") or 0)
         c = float(row.get("close") or 0)
+        vol = float(row.get("volume") or 0)
         if key not in buckets:
-            buckets[key] = {"time": key, "open": o, "high": h, "low": l, "close": c}
+            buckets[key] = {
+                "time": key,
+                "open": o,
+                "high": h,
+                "low": l,
+                "close": c,
+                "volume": vol,
+            }
         else:
             buckets[key]["high"] = max(buckets[key]["high"], h)
             buckets[key]["low"] = min(buckets[key]["low"], l)
             buckets[key]["close"] = c
+            buckets[key]["volume"] = float(buckets[key].get("volume") or 0) + vol
     return [buckets[k] for k in sorted(buckets)]
 
 

@@ -4,28 +4,56 @@
 <head>
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1" />
-  <title>Bot · Impulse</title>
-  <link rel="stylesheet" href="/static/app.css?v=indhelp3" />
+  <title>Bot · Trading</title>
+  <link rel="stylesheet" href="/static/app.css?v=ui-flat2" />
+  <!-- Свечи выбранной пары стартуют вместе с HTML, не после бота и списка скриптов. -->
+  <script>
+    (function () {
+      var q = new URLSearchParams(location.search);
+      var sym = (q.get("symbol") || "").toUpperCase();
+      if (!sym) return;
+      var iv = q.get("tf") || "1";
+      window.__chartPrefetch = {
+        symbol: sym,
+        interval: iv,
+        promise: fetch(
+          "/api/market/candles/" + encodeURIComponent(sym) +
+          "?interval=" + encodeURIComponent(iv) + "&limit=140&refresh=false"
+        ).then(function (r) { return r.ok ? r.json() : null; }).catch(function () { return null; })
+      };
+    })();
+  </script>
   <script src="https://unpkg.com/lightweight-charts@4.2.0/dist/lightweight-charts.standalone.production.js"></script>
 </head>
 <!-- page-bot: flex 100vh как page-dashboard — график тянется по высоте, не фикс 480px -->
 <body class="page-bot">
   <header class="top">
     <div class="row">
-      <div class="brand">Impulse Platform</div>
       <nav id="main-nav" class="main-nav"></nav>
       <span class="brand-sep">/</span>
       <div class="brand" id="bot-name">Bot</div>
-      <span class="pill" id="bot-mode">dry_run</span>
-      <span class="pill" id="bot-status">stopped</span>
+      <span class="pill mode-pill" id="bot-mode" data-mode="dry_run">Симуляция</span>
+      <!-- Короткий срез круга: без перехода в лог -->
+      <span class="bot-vitals muted" id="bot-vitals" title="Круг скана · скорость · открытые сделки">—</span>
     </div>
-    <div class="row">
-      <a class="btn secondary" id="link-log" href="#">Лог скана</a>
-      <a class="btn secondary" id="link-settings" href="#">Настройки</a>
+    <div class="row bot-header-actions">
       <button class="btn secondary" id="btn-universe" type="button">Обновить universe</button>
-      <button class="btn secondary" id="btn-scan" type="button">Scan once</button>
-      <button class="btn" id="btn-start" type="button">Start</button>
-      <button class="btn secondary" id="btn-stop" type="button">Stop</button>
+      <button class="btn secondary" id="btn-scan" type="button">Скан один раз</button>
+      <div class="bot-run" id="bot-run" data-state="stopped" aria-label="Управление ботом">
+        <span class="bot-run-state" id="bot-status" role="status" aria-live="polite">Остановлен</span>
+        <button class="btn bot-run-start" id="btn-start" type="button">Запуск</button>
+        <button class="btn bot-run-stop" id="btn-stop" type="button" disabled>Стоп</button>
+      </div>
+      <!-- Второстепенные ссылки — в меню, шапка не перегружена -->
+      <div class="bot-more" id="bot-more">
+        <button type="button" class="btn secondary bot-more-btn" id="btn-more" aria-expanded="false" aria-haspopup="true" title="Ещё">⋯</button>
+        <div class="bot-more-menu" id="bot-more-menu" hidden>
+          <a id="link-cards" href="#">Карточки</a>
+          <a id="link-backtest" href="#">Бэктест</a>
+          <a id="link-log" href="#">Лог скана</a>
+          <a id="link-settings" href="#">Настройки</a>
+        </div>
+      </div>
     </div>
   </header>
 
@@ -35,23 +63,24 @@
       <section class="panel bot-side-panel">
         <!-- Как .dash-aside-head на главной: заголовок + Обновить + фильтр -->
         <div class="bot-aside-head">
-          <div class="row between">
-            <h2>Сканируемые</h2>
-            <button class="btn secondary" id="btn-refresh-tickers" type="button" title="Обновить цены/оборот">Обновить</button>
+          <!-- Поиск + обновление цен/оборота справа внутри поля -->
+          <div class="sym-search">
+            <input id="sym-filter" placeholder="Поиск инструмента…" autocomplete="off" aria-label="Поиск инструмента" />
+            <button class="sym-search-refresh" id="btn-refresh-tickers" type="button" title="Обновить цены/оборот" aria-label="Обновить">↻</button>
           </div>
-          <label class="field">
-            Фильтр
-            <input id="sym-filter" placeholder="Поиск инструмента…" autocomplete="off" />
-          </label>
-          <p class="hint">Клик — график пары. Две строки: имя · (оборот, цена, %).</p>
+          <p class="hint">имя · (оборот, цена, %)</p>
         </div>
         <div id="symbols" class="side-list"></div>
       </section>
       <!-- Центр: тот же паттерн, что .dash-chart на главной (toolbar + OHLC + canvas) -->
       <section class="panel chart-panel bot-chart-panel">
         <div class="bot-chart-toolbar row between">
-          <div class="row" style="gap:14px;align-items:baseline;min-width:0;flex:1">
-            <h2 id="chart-title">Chart</h2>
+          <div class="row" style="gap:14px;align-items:center;min-width:0;flex:1">
+            <!-- Название + баланс в одной группе — не переносятся отдельно. -->
+            <div class="chart-title-row">
+              <h2 id="chart-title">Chart</h2>
+              <span class="pill bot-equity" id="bot-equity" title="Эмулируемый баланс = старт + PnL">Баланс —</span>
+            </div>
             <div id="chart-ohlc" class="chart-ohlc" aria-live="polite"></div>
           </div>
           <div class="row" style="gap:10px;align-items:center">
@@ -78,26 +107,215 @@
               </select>
             </label>
             <button class="btn secondary" id="btn-ind" type="button" title="Добавить индикатор (OsEngine)">Индикаторы</button>
+            <button class="btn secondary btn-mt-toggle" id="btn-toggle-mt" type="button" title="Ручная сделка" aria-label="Ручная сделка" aria-expanded="false" aria-controls="sec-manual-trade">
+              <svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true">
+                <circle cx="12" cy="12" r="9.25" fill="none" stroke="currentColor" stroke-width="1.75"/>
+                <path fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" d="M12 6.75v10.5M9.35 9.15c.55-.95 1.55-1.5 2.75-1.5 1.75 0 2.95 1 2.95 2.4 0 3.15-5.9 1.4-5.9 4.15 0 1.4 1.3 2.5 2.95 2.5 1.3 0 2.35-.55 2.9-1.55"/>
+              </svg>
+            </button>
+            <!-- Шестерёнка: показ уровней сделки на графике (BE и т.п.) -->
+            <div class="chart-gear-wrap">
+              <button type="button" class="chart-gear" id="chart-gear" title="Настройки графика" aria-label="Настройки графика" aria-expanded="false" aria-controls="chart-display-settings">
+                <svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true">
+                  <path fill="currentColor" d="M19.14 12.94c.04-.31.06-.63.06-.94s-.02-.63-.06-.94l2.03-1.58a.5.5 0 0 0 .12-.64l-1.92-3.32a.5.5 0 0 0-.6-.22l-2.39.96a7.1 7.1 0 0 0-1.63-.94l-.36-2.54A.5.5 0 0 0 13.9 2h-3.8a.5.5 0 0 0-.5.42l-.36 2.54c-.6.24-1.15.55-1.63.94l-2.39-.96a.5.5 0 0 0-.6.22L2.8 8.84a.5.5 0 0 0 .12.64l2.03 1.58c-.04.31-.06.63-.06.94s.02.63.06.94L2.92 14.52a.5.5 0 0 0-.12.64l1.92 3.32c.13.22.4.31.64.22l2.39-.96c.48.39 1.03.7 1.63.94l.36 2.54c.05.24.26.42.5.42h3.8c.24 0 .45-.18.5-.42l.36-2.54c.6-.24 1.15-.55 1.63-.94l2.39.96c.24.09.51 0 .64-.22l1.92-3.32a.5.5 0 0 0-.12-.64l-2.03-1.58zM12 15.5A3.5 3.5 0 1 1 12 8.5a3.5 3.5 0 0 1 0 7z"/>
+                </svg>
+              </button>
+              <div class="chart-display-settings" id="chart-display-settings" hidden role="dialog" aria-label="Настройки отображения сделки">
+                <div class="chart-set-title">Отображение сделки</div>
+                <label class="chart-set-check">
+                  <input type="checkbox" id="chart-show-be" checked />
+                  <span>Цена безубыточности (BE)</span>
+                </label>
+              </div>
+            </div>
             <span class="muted" id="chart-meta">—</span>
           </div>
         </div>
         <div id="ind-active-bar" class="ind-active-bar" hidden></div>
         <div id="chart" class="dash-chart-canvas"></div>
       </section>
+      <!-- Стакан как на главной: REST-снимок + WS orderbook.50.{symbol} -->
+      <aside class="dash-book panel-flat" id="dash-book" aria-label="Стакан">
+        <header class="dash-book-head">
+          <h2>Стакан</h2>
+          <select id="book-tf" class="book-tf" aria-label="Таймфрейм стакана" title="Таймфрейм кластеров стакана">
+            <option value="5">5с</option>
+            <option value="15" selected>15с</option>
+            <option value="30">30с</option>
+            <option value="60">1м</option>
+            <option value="300">5м</option>
+          </select>
+          <span class="muted" id="book-meta">—</span>
+          <button type="button" class="book-gear" id="book-gear" title="Настройки стакана" aria-label="Настройки стакана" aria-expanded="false" aria-controls="book-settings">
+            <svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true">
+              <path fill="currentColor" d="M19.14 12.94c.04-.31.06-.63.06-.94s-.02-.63-.06-.94l2.03-1.58a.5.5 0 0 0 .12-.64l-1.92-3.32a.5.5 0 0 0-.6-.22l-2.39.96a7.1 7.1 0 0 0-1.63-.94l-.36-2.54A.5.5 0 0 0 13.9 2h-3.8a.5.5 0 0 0-.5.42l-.36 2.54c-.6.24-1.15.55-1.63.94l-2.39-.96a.5.5 0 0 0-.6.22L2.8 8.84a.5.5 0 0 0 .12.64l2.03 1.58c-.04.31-.06.63-.06.94s.02.63.06.94L2.92 14.52a.5.5 0 0 0-.12.64l1.92 3.32c.13.22.4.31.64.22l2.39-.96c.48.39 1.03.7 1.63.94l.36 2.54c.05.24.26.42.5.42h3.8c.24 0 .45-.18.5-.42l.36-2.54c.6-.24 1.15-.55 1.63-.94l2.39.96c.24.09.51 0 .64-.22l1.92-3.32a.5.5 0 0 0-.12-.64l-2.03-1.58zM12 15.5A3.5 3.5 0 1 1 12 8.5a3.5 3.5 0 0 1 0 7z"/>
+            </svg>
+          </button>
+        </header>
+        <div class="book-settings" id="book-settings" hidden>
+          <label class="book-set-row">
+            <span>Режим</span>
+            <select id="book-layout" aria-label="Режим стакана">
+              <option value="classic">1 · Классика</option>
+              <option value="ms">2 · MS стакан</option>
+              <option value="ms-full" selected>3 · MS полный (кластера)</option>
+            </select>
+          </label>
+          <label class="book-set-row">
+            <span>Группа цены</span>
+            <select id="book-group" aria-label="Группировка стакана"></select>
+          </label>
+          <label class="book-set-row">
+            <span>Уровней</span>
+            <select id="book-levels" aria-label="Число видимых уровней">
+              <option value="5">5</option>
+              <option value="10">10</option>
+              <option value="15">15</option>
+              <option value="20" selected>20</option>
+              <option value="25">25</option>
+              <option value="30">30</option>
+              <option value="40">40</option>
+              <option value="50">50</option>
+              <option value="75">75</option>
+              <option value="100">100</option>
+              <option value="150">150</option>
+              <option value="200">200</option>
+            </select>
+          </label>
+          <label class="book-set-row book-set-ms-only">
+            <span>Объём в</span>
+            <select id="book-unit" aria-label="Единицы объёма">
+              <option value="coin">Coin</option>
+              <option value="usd" selected>USD</option>
+            </select>
+          </label>
+          <label class="book-set-check">
+            <input type="checkbox" id="book-density" checked />
+            <span>Насыщенность / плотности</span>
+          </label>
+          <label class="book-set-check book-set-ms-only">
+            <input type="checkbox" id="book-ruler-on" checked />
+            <span>Линейка % при наведении</span>
+          </label>
+          <label class="book-set-check book-set-ms-only">
+            <input type="checkbox" id="book-tick-flash" checked />
+            <span>Вспышки тиков на уровнях</span>
+          </label>
+          <div class="book-set-colors book-set-ms-only" id="book-tick-flash-colors">
+            <span>Цвета вспышек</span>
+            <div class="book-set-colors-picks">
+              <label class="book-set-color" title="Buy / агрессия покупателя">
+                <span>Buy</span>
+                <input type="color" id="book-tick-flash-buy" value="#6ad66a" aria-label="Цвет вспышки Buy" />
+              </label>
+              <label class="book-set-color" title="Sell / агрессия продавца">
+                <span>Sell</span>
+                <input type="color" id="book-tick-flash-sell" value="#f07a7d" aria-label="Цвет вспышки Sell" />
+              </label>
+            </div>
+          </div>
+          <!-- Прокрутка: выкл = окно жёстко зафиксировано (ни колесо, ни drag) -->
+          <label class="book-set-check">
+            <input type="checkbox" id="book-scroll-on" checked />
+            <span>Прокрутка стакана</span>
+          </label>
+          <label class="book-set-check">
+            <input type="checkbox" id="book-chart-vol" checked />
+            <span>Вертикальные объёмы на графике</span>
+          </label>
+          <label class="book-set-check">
+            <input type="checkbox" id="book-chart-sync" checked />
+            <span>Привязка к графику (цена + масштаб)</span>
+          </label>
+          <label class="book-set-row book-set-ms-full-only">
+            <span>Таймфрейм</span>
+            <select id="book-cluster-tf" aria-label="Таймфрейм кластеров">
+              <option value="5">5с</option>
+              <option value="15" selected>15с</option>
+              <option value="30">30с</option>
+              <option value="60">1м</option>
+              <option value="300">5м</option>
+            </select>
+          </label>
+        </div>
+        <div class="book-ms-body" id="book-ms-body">
+          <div id="book-clusters" class="book-clusters" hidden aria-label="Кластера объёма"></div>
+          <div id="book-prints" class="book-prints" hidden aria-label="Принты сделок"></div>
+          <div class="book-core">
+            <div class="dash-book-cols" aria-hidden="true">
+              <span class="book-vol-label">Объём</span>
+              <span>Цена</span>
+            </div>
+            <div class="book-ladder" id="book-ladder">
+              <div id="book-asks" class="book-side book-asks"></div>
+              <div id="book-spread" class="book-spread">—</div>
+              <div id="book-bids" class="book-side book-bids"></div>
+            </div>
+            <div id="book-ruler-tip" class="book-ruler" hidden></div>
+          </div>
+          <div id="book-tape" class="book-tape" hidden aria-hidden="true"></div>
+        </div>
+      </aside>
       <section class="panel bot-side-panel">
         <h2>Сигналы</h2>
-        <p class="hint">Impulse-хиты. Клик — пара на графике. Prev = повтор закрытого бара.</p>
+        <p class="hint">Сигналы. Клик по названию пары — график. Prev = повтор закрытого бара.</p>
         <div id="signals" class="signals"></div>
+
+        <!-- Ручная покупка / продажа: скрыта, пока не нажмут «Сделка» у индикаторов -->
+        <section class="mt-block" id="sec-manual-trade" hidden>
+          <header class="mt-block-head">
+            <div>
+              <h2>Ручная сделка</h2>
+              <p class="hint">Buy/Sell по рынку.</p>
+            </div>
+          </header>
+          <div id="mt-panel">
+            <p class="hint">Buy = long, Sell = short. Stake/SL/TP из риска бота, можно переопределить.</p>
+            <div class="manual-trade" id="manual-trade">
+              <label class="field">
+                <span class="field-label">Символ</span>
+                <input id="mt-symbol" placeholder="BTCUSDT" autocomplete="off" />
+              </label>
+              <div class="manual-trade-row">
+                <label class="field">
+                  <span class="field-label">Stake USDT</span>
+                  <input id="mt-stake" type="number" min="1" step="1" placeholder="из риска" />
+                </label>
+                <label class="field">
+                  <span class="field-label">SL %</span>
+                  <input id="mt-sl" type="number" min="0" step="0.01" placeholder="из риска" />
+                </label>
+                <label class="field">
+                  <span class="field-label">TP %</span>
+                  <input id="mt-tp" type="number" min="0" step="0.01" placeholder="из риска" />
+                </label>
+              </div>
+              <div class="manual-trade-actions">
+                <button type="button" class="btn mt-buy" id="btn-mt-buy">Buy</button>
+                <button type="button" class="btn mt-sell" id="btn-mt-sell">Sell</button>
+              </div>
+              <span class="muted" id="mt-msg"></span>
+            </div>
+          </div>
+        </section>
+
         <h2 style="margin-top:12px">Позиции</h2>
         <p class="hint" id="positions-meta">PnL / open</p>
         <div id="positions" class="signals"></div>
       </section>
     </div>
   </main>
-  <script src="/static/nav.js"></script>
-  <script src="/static/live-kline.js"></script>
+  <script src="/static/nav.js?v=nav7"></script>
+  <script src="/static/live-kline.js?v=smooth2"></script>
+  <script src="/static/live-orderbook.js?v=ob-ms35"></script>
   <script src="/static/indicator-help.js?v=help2"></script>
-  <script src="/static/chart-indicators.js?v=indfin1"></script>
-  <script src="/static/bot.js"></script>
+  <script src="/static/smc-flow-overlay.js?v=smcframe1"></script>
+  <script src="/static/chart-indicators.js?v=smcframe1"></script>
+  <script src="/static/chart-price-format.js?v=pf2"></script>
+  <script src="/static/chart-history-cache.js?v=ch7"></script>
+  <script src="/static/chart-trade-overlay.js?v=to9-frame"></script>
+  <script src="/static/chart-book-volume.js?v=bv11"></script>
+
+  <script src="/static/bot.js?v=runctl2"></script>
 </body>
 </html>

@@ -1,0 +1,48 @@
+<!DOCTYPE html>
+<!-- Общие настройки платформы (/settings), не настройки отдельного бота. -->
+<html lang="ru">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Настройки · Trading</title>
+  <link rel="stylesheet" href="/static/app.css?v=ui-flat2" />
+</head>
+<body class="page-bot-settings">
+  <header class="top">
+    <div class="row">
+      <nav id="main-nav" class="main-nav"></nav>
+      <span class="brand-sep">/</span>
+      <div class="brand">Общие настройки</div>
+    </div>
+  </header>
+
+  <main class="wrap settings-page">
+    <p class="page-lead">
+      Параметры на всю платформу: глубина истории свечей на диске (бэктесты и кэш).
+      Настройки ботов — на странице каждого бота.
+    </p>
+    <form id="plat-form" class="settings-stack">
+      <section class="settings-block" id="sec-history">
+        <header class="settings-block-head">
+          <h2>История пар</h2>
+          <p>Feather-архив в <code>data/candles</code>. Скан в RAM держит короткое окно; на диск пишем последние N суток. Первый бэктест за период докачивает Bybit и сохраняет.</p>
+        </header>
+        <div class="settings-grid">
+          <label class="field">
+            <span class="field-label">Хранить историю, суток</span>
+            <input id="f-history-days" type="number" min="1" max="90" step="1" value="30" />
+            <span class="hint">По умолчанию 30. Диапазон 1–90. Обрезка по времени бара, не только по числу свечей.</span>
+          </label>
+        </div>
+        <p class="hint" id="plat-meta" style="margin-top:12px"></p>
+        <div class="row" style="margin-top:16px;gap:8px">
+          <button class="btn" type="submit" id="plat-save">Сохранить</button>
+          <span class="muted" id="plat-status"></span>
+        </div>
+      </section>
+    </form>
+  </main>
+  <script src="/static/nav.js?v=nav7"></script>
+  <script src="/static/platform-settings.js?v=1"></script>
+</body>
+</html>

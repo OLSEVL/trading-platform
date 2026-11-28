@@ -26,12 +26,33 @@
     return res.json();
   }
 
+  function syncRunControls(status) {
+    const st = String(status || "stopped");
+    const run = $("bot-run");
+    const label = $("bot-status");
+    const startBtn = $("btn-start");
+    const stopBtn = $("btn-stop");
+    if (run) run.dataset.state = st;
+    const titles = { running: "Работает", stopped: "Остановлен", error: "Ошибка" };
+    if (label) {
+      label.textContent = titles[st] || st;
+      label.className = "bot-run-state";
+    }
+    if (startBtn) startBtn.disabled = st === "running";
+    if (stopBtn) stopBtn.disabled = st !== "running";
+  }
+
   function fillHeader(b) {
     $("bot-name-link").textContent = b.settings.name;
-    document.title = `Лог · ${b.settings.name}`;
-    $("bot-mode").textContent = b.settings.trading_mode;
-    $("bot-status").textContent = b.status;
-    $("bot-status").className = "pill " + b.status;
+    document.title = `Лог · ${b.settings.name} · Trading`;
+    const mode = String(b.settings.trading_mode || "dry_run");
+    const modeEl = $("bot-mode");
+    if (modeEl) {
+      modeEl.textContent = ({ dry_run: "Симуляция", demo: "Demo", live: "Live" }[mode] || mode);
+      modeEl.dataset.mode = mode;
+      modeEl.className = "pill mode-pill mode-" + mode;
+    }
+    syncRunControls(b.status);
   }
 
   function fmtLogTs(ts) {
@@ -122,10 +143,7 @@
       const alive = data.scanner_alive ? "scanner on" : "scanner off";
       $("log-meta").textContent = `круг #${data.round || 0} · ${alive}${cur}`;
       paintRoundStats(data.round_stats);
-      if (data.status) {
-        $("bot-status").textContent = data.status;
-        $("bot-status").className = "pill " + data.status;
-      }
+      if (data.status) syncRunControls(data.status);
     } catch (_) {
       /* следующий тик */
     }

@@ -1,0 +1,69 @@
+<!DOCTYPE html>
+<!-- Аналитика ботов — /bots/analytics (порт platform). -->
+<html lang="ru">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Аналитика ботов · Trading</title>
+  <link rel="stylesheet" href="/static/app.css?v=ui-flat2" />
+</head>
+<body class="page-analytics">
+  <header class="top">
+    <div class="row">
+      <nav id="main-nav" class="main-nav"></nav>
+      <span class="brand-sep">/</span>
+      <div class="brand">Аналитика ботов</div>
+    </div>
+    <div class="row">
+      <a class="btn secondary" href="/bots">← К ботам</a>
+    </div>
+  </header>
+
+  <main class="wrap analytics-page">
+    <p class="page-lead">
+      Winrate и реализованный баланс по закрытым сделкам — <strong>с учётом комиссии</strong>
+      (taker ×2 на круг). Баланс — стартовый депозит плюс накопленный нетто-PnL,
+      на той же шкале времени, что и winrate. В скобках — winrate до комиссии.
+    </p>
+
+    <section class="panel analytics-toolbar">
+      <label class="field inline">
+        <span class="field-label">Период</span>
+        <select id="f-hours"></select>
+      </label>
+      <label class="field inline">
+        <span class="field-label">Интервал</span>
+        <select id="f-interval"></select>
+      </label>
+      <span class="muted analytics-axis-hint">Ось X общая: время. Winrate — 0–100%. Баланс — USDT.</span>
+    </section>
+
+    <div id="best-bot" class="analytics-best" hidden></div>
+    <div id="overall" class="analytics-overall" hidden></div>
+    <div id="charts" class="analytics-charts"></div>
+    <div id="empty" class="panel muted" hidden>Пока нет сделок для аналитики за выбранный период.</div>
+    <div id="table-wrap" class="panel analytics-table-wrap" hidden>
+      <div class="overflow-x">
+        <table class="analytics-table" id="tbl">
+          <thead>
+            <tr>
+              <th>Время</th>
+              <th>Бот</th>
+              <th>Сделок</th>
+              <th>Wins</th>
+              <th>Losses</th>
+              <th>Winrate (нетто)</th>
+              <th>PnL (нетто)</th>
+            </tr>
+          </thead>
+          <tbody></tbody>
+        </table>
+      </div>
+    </div>
+  </main>
+
+  <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.6/dist/chart.umd.min.js" crossorigin="anonymous"></script>
+  <script src="/static/nav.js?v=nav7"></script>
+  <script src="/static/bots-analytics.js?v=analytics-fee1"></script>
+</body>
+</html>

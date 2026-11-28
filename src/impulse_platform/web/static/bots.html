@@ -1,60 +1,136 @@
 <!DOCTYPE html>
-<!-- Страница списка ботов (/bots). Карточка → /bots/{id}, кнопка → /bots/{id}/settings -->
+<!-- Страница списка ботов (/bots). Карточка → /bots/{id}, Запуск/Стоп прямо из списка. -->
 <html lang="ru">
 <head>
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1" />
-  <title>Боты · Impulse Platform</title>
-  <link rel="stylesheet" href="/static/app.css" />
+  <title>Боты · Trading</title>
+  <link rel="stylesheet" href="/static/app.css?v=ui-flat2" />
 </head>
 <body>
   <header class="top">
     <div class="row">
-      <div class="brand">Impulse Platform</div>
       <nav id="main-nav" class="main-nav"></nav>
     </div>
-    <div class="muted">Управление Impulse-ботами</div>
+    <div class="muted">Управление Trading-ботами</div>
   </header>
 
   <main class="wrap">
-    <p class="page-lead">
-      Список ботов. Карточка → рабочая страница (/bots/id). Настройки Impulse — на /bots/id/settings.
-    </p>
     <section class="panel">
       <div class="row between">
         <h1>Боты</h1>
-        <button id="btn-create" class="btn" type="button">+ Создать</button>
+        <div class="row" style="gap:8px">
+          <a class="btn secondary" href="/bots/analytics">Аналитика</a>
+          <button id="btn-create" class="btn" type="button">+ Создать</button>
+        </div>
       </div>
       <p class="hint" style="margin-bottom:12px">
-        Создайте бота → откройте карточку → задайте режим и universe → «Обновить universe» → Scan once / Start.
+        Создайте бота → настройки → «Обновить universe» → Запуск. Статус и Стоп — прямо в карточке.
       </p>
       <div id="bots" class="bots-list"></div>
     </section>
   </main>
-  <script src="/static/nav.js"></script>
+  <script src="/static/nav.js?v=nav7"></script>
   <script>
     function escapeHtml(s) {
       return String(s).replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
     }
+    function modeLabel(mode) {
+      const m = String(mode || "dry_run");
+      return ({ dry_run: "Симуляция", demo: "Demo", live: "Live" }[m] || m);
+    }
+    function statusLabel(st) {
+      return ({ running: "Работает", stopped: "Остановлен", error: "Ошибка" }[st] || st);
+    }
+    function runControlsHtml(b) {
+      const st = String(b.status || "stopped");
+      const startDis = st === "running" ? "disabled" : "";
+      const stopDis = st !== "running" ? "disabled" : "";
+      return `
+        <div class="bot-run" data-state="${escapeHtml(st)}" data-bot-id="${escapeHtml(b.id)}" aria-label="Управление ботом">
+          <span class="bot-run-state">${escapeHtml(statusLabel(st))}</span>
+          <button type="button" class="btn bot-run-start" data-act="start" ${startDis}>Запуск</button>
+          <button type="button" class="btn bot-run-stop" data-act="stop" ${stopDis}>Стоп</button>
+        </div>`;
+    }
     async function loadBots() {
-      const bots = await (await fetch('/api/bots')).json();
+      const data = await (await fetch('/api/bots/overview?hours=24')).json();
+      const bots = data.bots || [];
       const root = document.getElementById('bots');
-      root.innerHTML = bots.map(b => `
-        <div class="bot-card">
+      root.innerHTML = bots.map(b => {
+        let wrHtml = '<span class="muted">WR 24ч: —</span>';
+        if ((b.wins + b.losses) > 0) {
+          const wr = b.winrate != null ? Number(b.winrate).toFixed(1) + '%' : '—';
+          wrHtml = `<span class="pill wr-pill" title="Live winrate за 24ч">WR ${wr} <span class="wr-w">${b.wins}</span>/<span class="wr-l">${b.losses}</span></span>`;
+        }
+        const openN = Number(b.open_count) || 0;
+        const openHtml = `<span class="pill open-pill${openN > 0 ? ' open-pill-on' : ''}" title="Сделки в работе">${openN} в работе</span>`;
+        const mode = String(b.trading_mode || "dry_run");
+        return `
+        <div class="bot-card" data-bot-id="${escapeHtml(b.id)}">
           <a class="bot-card-main" href="/bots/${b.id}">
-            <div class="bot-title">${escapeHtml(b.settings.name)}</div>
+            <div class="bot-title">${escapeHtml(b.name)}</div>
             <div class="bot-meta">
-              <span class="pill">${b.settings.trading_mode}</span>
-              <span class="pill ${b.status}">${b.status}</span>
-              <span class="muted">${(b.scanned_symbols || []).length} pairs</span>
-              <span class="muted">${b.settings.entry_side_mode}</span>
+              <span class="pill mode-pill mode-${escapeHtml(mode)}">${escapeHtml(modeLabel(mode))}</span>
+              ${openHtml}
+              <span class="muted">${b.pairs_count || 0} пар</span>
+              <span class="muted">${escapeHtml(b.strategy || '')}</span>
+              ${wrHtml}
             </div>
           </a>
-          <a class="btn secondary bot-card-settings" href="/bots/${b.id}/log">Лог</a>
-          <a class="btn secondary bot-card-settings" href="/bots/${b.id}/settings">Настройки</a>
-        </div>
-      `).join('') || '<p class="muted">Пока нет ботов — нажмите «Создать».</p>';
+          ${runControlsHtml(b)}
+          <div class="bot-more">
+            <button type="button" class="btn secondary bot-more-btn" aria-expanded="false" title="Ещё">⋯</button>
+            <div class="bot-more-menu" hidden>
+              <a href="/bots/${b.id}/backtest">Бэктест</a>
+              <a href="/bots/${b.id}/analytics/pairs">Аналитика пар</a>
+              <a href="/bots/${b.id}/cards">Карточки</a>
+              <a href="/bots/${b.id}/log">Лог</a>
+              <a href="/bots/${b.id}/settings">Настройки</a>
+            </div>
+          </div>
+        </div>`;
+      }).join('') || '<p class="muted">Пока нет ботов — нажмите «Создать».</p>';
+
+      root.querySelectorAll('.bot-more').forEach((wrap) => {
+        const btn = wrap.querySelector('.bot-more-btn');
+        const menu = wrap.querySelector('.bot-more-menu');
+        if (!btn || !menu) return;
+        btn.onclick = (e) => {
+          e.preventDefault();
+          e.stopPropagation();
+          const open = menu.hidden;
+          root.querySelectorAll('.bot-more-menu').forEach((m) => { m.hidden = true; });
+          root.querySelectorAll('.bot-more-btn').forEach((b) => b.setAttribute('aria-expanded', 'false'));
+          menu.hidden = !open;
+          btn.setAttribute('aria-expanded', open ? 'true' : 'false');
+        };
+      });
+
+      root.querySelectorAll('.bot-run [data-act]').forEach((btn) => {
+        btn.onclick = async (e) => {
+          e.preventDefault();
+          e.stopPropagation();
+          const box = btn.closest('.bot-run');
+          const id = box && box.getAttribute('data-bot-id');
+          const act = btn.getAttribute('data-act');
+          if (!id || !act) return;
+          btn.disabled = true;
+          try {
+            const res = await fetch(`/api/bots/${id}/${act}`, { method: 'POST' });
+            if (!res.ok) throw new Error(await res.text());
+            await loadBots();
+          } catch (err) {
+            alert(err.message || String(err));
+            btn.disabled = false;
+          }
+        };
+      });
     }
+    document.addEventListener('click', () => {
+      document.querySelectorAll('.bot-more-menu').forEach((m) => { m.hidden = true; });
+      document.querySelectorAll('.bot-more-btn').forEach((b) => b.setAttribute('aria-expanded', 'false'));
+    });
     document.getElementById('btn-create').onclick = async () => {
       const bot = await (await fetch('/api/bots', {
         method: 'POST',

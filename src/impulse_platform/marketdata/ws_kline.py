@@ -25,8 +25,10 @@ log = logging.getLogger(__name__)
 BYBIT_PUBLIC_LINEAR_WS = "wss://stream.bybit.com/v5/public/linear"
 # Bybit docs: max 10 args per subscribe request
 _SUBSCRIBE_BATCH = 10
-# Сколько топиков держим на одном TCP-соединении (баланс reconnect vs # сокетов)
-_TOPICS_PER_SHARD = 180
+# Топиков на один TCP. Было 180 → при 3 сканерах CPU не успевал читать сокет,
+# Bybit рвал по «keepalive ping timeout» → минуты дыр на графике vs REST.
+# Меньше топиков / больше шардов = стабильнее поток kline.
+_TOPICS_PER_SHARD = 100
 
 
 class BybitKlineWsHub:
@@ -41,11 +43,17 @@ class BybitKlineWsHub:
         *,
         url: str = BYBIT_PUBLIC_LINEAR_WS,
         on_closed_bar: Callable[[str, str, Candle], None] | None = None,
+        on_bar: Callable[[str, str, Candle], None] | None = None,
+        on_reconnect: Callable[[list[str], str], None] | None = None,
     ) -> None:
         self.store = store
         self.url = url
         # Опциональный хук: закрытый бар (confirm=true) — для dirty-архива
         self.on_closed_bar = on_closed_bar
+        # Каждый тик kline: тот же хвост, который отдаёт график, без REST.
+        self.on_bar = on_bar
+        # После обрыва сокета: REST-дозаполнение дыр в CandleStore (иначе минуты без баров)
+        self.on_reconnect = on_reconnect
         self._lock = threading.Lock()
         self._stop = threading.Event()
         self._symbols: list[str] = []
@@ -58,6 +66,7 @@ class BybitKlineWsHub:
             "closed": 0,
             "reconnects": 0,
             "shards": 0,
+            "backfills": 0,
         }
 
     def stats(self) -> dict[str, Any]:
@@ -132,6 +141,8 @@ class BybitKlineWsHub:
         """Один WS: subscribe батчами + чтение до stop/смены generation."""
         topics = [f"kline.{interval}.{s}" for s in symbols]
         backoff = 1.0
+        # Первый успешный connect — без REST; backfill только после обрыва (дыры vs Bybit)
+        had_session = False
         while not self._stop.is_set():
             with self._lock:
                 if generation != self._generation:
@@ -141,8 +152,10 @@ class BybitKlineWsHub:
                     self.url,
                     open_timeout=15,
                     close_timeout=3,
+                    # При высокой нагрузке скана 20s ping_timeout давал ложные
+                    # reconnect и пропуски M1 на графике. 45s — запас на CPU spike.
                     ping_interval=20,
-                    ping_timeout=20,
+                    ping_timeout=45,
                     max_size=8 * 1024 * 1024,
                 ) as ws:
                     # Подписка пачками по 10 args
@@ -151,6 +164,15 @@ class BybitKlineWsHub:
                         ws.send(json.dumps({"op": "subscribe", "args": batch}))
                     backoff = 1.0
                     log.info("WS shard %s online: %s topics tf=%s", shard_id, len(topics), interval)
+                    # После reconnect — фоновый REST-хвост, пока WS снова не прогреется
+                    if had_session and self.on_reconnect is not None:
+                        with self._lock:
+                            self._stats["backfills"] += 1
+                        try:
+                            self.on_reconnect(list(symbols), interval)
+                        except Exception:  # noqa: BLE001
+                            pass
+                    had_session = True
                     while not self._stop.is_set():
                         with self._lock:
                             if generation != self._generation:
@@ -196,6 +218,11 @@ class BybitKlineWsHub:
             if candle is None:
                 continue
             self.store.upsert(symbol, interval, candle)
+            if self.on_bar is not None:
+                try:
+                    self.on_bar(symbol, interval, candle)
+                except Exception:  # noqa: BLE001
+                    pass
             with self._lock:
                 self._stats["upserts"] += 1
             # confirm=true → бар закрыт; полезно пометить архив dirty

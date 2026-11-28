@@ -1,16 +1,15 @@
 <!DOCTYPE html>
-<!-- Настройки бота (/bots/{id}/settings): Impulse как на platform + импорт. -->
+<!-- Настройки бота (/bots/{id}/settings): тематические блоки как на platform. -->
 <html lang="ru">
 <head>
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1" />
-  <title>Настройки бота · Impulse</title>
-  <link rel="stylesheet" href="/static/app.css" />
+  <title>Настройки бота · Trading</title>
+  <link rel="stylesheet" href="/static/app.css?v=ui-flat2" />
 </head>
-<body>
+<body class="page-bot-settings">
   <header class="top">
     <div class="row">
-      <div class="brand">Impulse Platform</div>
       <nav id="main-nav" class="main-nav"></nav>
       <span class="brand-sep">/</span>
       <a class="brand bot-crumb" id="bot-name-link" href="#">Bot</a>
@@ -25,250 +24,728 @@
     </div>
   </header>
 
-  <main class="wrap">
-    <p class="page-lead">
-      Настройки Impulse (как на platform), universe и риск Bybit.
-      Можно импортировать конфиг с бота platform (#47 / #49) или вставить JSON.
-    </p>
+  <main class="wrap settings-page">
+    <!-- Быстрая навигация по секциям страницы -->
+    <nav class="settings-toc" aria-label="Разделы настроек">
+      <a href="#sec-basic">Основные</a>
+      <a href="#sec-bybit">Bybit API</a>
+      <a href="#sec-scan">Скан и сигналы</a>
+      <a href="#sec-strong-trend" data-for-strategy="strong_trend_telegram">Strong Trend</a>
+      <a href="#sec-strong-level" data-for-strategy="strong_level">Strong Level</a>
+      <a href="#sec-llm-analyst" data-for-strategy="llm_analyst">LLM Analyst</a>
+      <a href="#sec-rdn-common" data-for-strategy="rdn_*">RdnScalp</a>
+      <a href="#sec-occupancy">Occupancy</a>
+      <a href="#sec-impulse" data-for-strategy="impulse">Impulse</a>
+      <a href="#sec-profiles" data-for-strategy="impulse">Профили</a>
+      <a href="#sec-universe">Universe</a>
+      <a href="#sec-risk">Риск</a>
+      <a href="#sec-sl-be">SL → безубыток</a>
+      <a href="#sec-telegram">Telegram</a>
+      <a href="#sec-json">JSON</a>
+    </nav>
 
-    <!-- Импорт с platform -->
-    <section class="panel toolbar" style="margin-bottom:12px">
-      <h2>Импорт с platform</h2>
-      <div class="settings-grid">
-        <label class="field">
-          <span class="field-label">Бот platform</span>
-          <select id="f-platform-bot">
-            <option value="">— загрузка списка —</option>
-          </select>
-          <span class="hint" data-hint="import_platform"></span>
-        </label>
-        <div class="field" style="align-self:end">
-          <span class="field-label">&nbsp;</span>
-          <button type="button" class="btn" id="btn-import-platform">Импортировать Impulse</button>
-          <span class="hint">Подтянет профили, trim, MAX, LVL, workers. Universe/риск Bybit не трогает.</span>
-        </div>
-        <label class="field field-span">
-          <span class="field-label">Или вставить JSON конфига</span>
-          <textarea id="f-import-json" rows="4" placeholder='{"entry_side_mode":"continuation","profiles":[...]} или {"config":{...},"name":"..."}'></textarea>
-          <span class="hint" data-hint="import_json"></span>
-        </label>
-        <div class="field" style="align-self:end">
-          <span class="field-label">&nbsp;</span>
-          <button type="button" class="btn secondary" id="btn-import-json">Применить JSON</button>
-          <span class="muted" id="import-msg"></span>
-        </div>
-      </div>
-    </section>
+    <div class="settings-stack">
+      <form id="settings-form" class="settings-stack">
+        <!-- 1. Основные -->
+        <section class="settings-block" id="sec-basic">
+          <header class="settings-block-head">
+            <h2>Основные</h2>
+            <p>Имя бота и режим исполнения (dry_run / demo / live).</p>
+          </header>
+          <div class="settings-grid">
+            <label class="field">
+              <span class="field-label">Имя</span>
+              <input id="f-name" />
+              <span class="hint" data-hint="name"></span>
+            </label>
+            <label class="field">
+              <span class="field-label">Режим исполнения</span>
+              <select id="f-mode">
+                <!-- По умолчанию симулятор; demo/live — только после явного выбора -->
+                <option value="dry_run" selected>dry_run — симулятор</option>
+                <option value="demo">demo — Bybit Demo</option>
+                <option value="live">live — реальный счёт</option>
+              </select>
+              <span class="hint" data-hint="trading_mode"></span>
+            </label>
+            <label class="field">
+              <span class="field-label">Стратегия входа</span>
+              <select id="f-strategy">
+                <option value="impulse">impulse — Impulse LVL / профили</option>
+                <option value="strong_level">strong_level — DGT + SMC уровни</option>
+                <option value="strong_trend_telegram">strong_trend_telegram — N одноцветных свечей</option>
+                <option value="llm_analyst">llm_analyst — OpenRouter гибрид / ручной анализ</option>
+                <option value="rdn_pull">rdn_pull — пробой «на потянуть»</option>
+                <option value="rdn_sweep">rdn_sweep — заколы</option>
+                <option value="rdn_structure">rdn_structure — слом структуры</option>
+                <option value="rdn_retest">rdn_retest — ретест инициативы</option>
+                <option value="rdn_spoof">rdn_spoof — спуферы / алгоритм</option>
+                <option value="rdn_density">rdn_density — отскок от плотности</option>
+                <option value="rdn_impulse_break">rdn_impulse_break — пробой на импульс</option>
+                <option value="rdn_trendline">rdn_trendline — наклонки</option>
+                <option value="rdn_vol_harvest">rdn_vol_harvest — сбор волатильности</option>
+                <option value="rdn_knife">rdn_knife — ловля ножей</option>
+              </select>
+              <span class="hint" data-hint="strategy"></span>
+            </label>
+          </div>
+        </section>
 
-    <section class="panel toolbar">
-      <form id="settings-form">
-        <div class="settings-grid">
-          <h2 class="settings-section-title">Основные</h2>
+        <!-- 2. Bybit API -->
+        <section class="settings-block" id="sec-bybit">
+          <header class="settings-block-head">
+            <h2>Bybit API</h2>
+            <p>Ключи для demo/live. Хранятся в MySQL (<code>credentials</code>). Для dry_run можно оставить пустыми. Demo и live — разные ключи.</p>
+          </header>
+          <div class="settings-grid">
+            <label class="field">
+              <span class="field-label">Demo API Key</span>
+              <input id="f-demo-api-key" type="text" autocomplete="off" spellcheck="false" placeholder="api-demo.bybit.com" />
+            </label>
+            <label class="field">
+              <span class="field-label">Demo API Secret</span>
+              <input id="f-demo-api-secret" type="password" autocomplete="off" spellcheck="false" placeholder="demo secret" />
+            </label>
+            <label class="field">
+              <span class="field-label">Live API Key</span>
+              <input id="f-live-api-key" type="text" autocomplete="off" spellcheck="false" placeholder="api.bybit.com" />
+            </label>
+            <label class="field">
+              <span class="field-label">Live API Secret</span>
+              <input id="f-live-api-secret" type="password" autocomplete="off" spellcheck="false" placeholder="live secret" />
+            </label>
+          </div>
+        </section>
 
-          <label class="field">
-            <span class="field-label">Имя</span>
-            <input id="f-name" />
-            <span class="hint" data-hint="name"></span>
-          </label>
-          <label class="field">
-            <span class="field-label">Режим исполнения</span>
-            <select id="f-mode">
-              <option value="dry_run">dry_run — симулятор</option>
-              <option value="demo">demo — Bybit Demo</option>
-              <option value="live">live — реальный счёт</option>
-            </select>
-            <span class="hint" data-hint="trading_mode"></span>
-          </label>
-          <label class="field">
-            <span class="field-label">Направление входа</span>
-            <select id="f-entry">
-              <option value="continuation">continuation — по импульсу</option>
-              <option value="bounce">bounce — отбой от LVL</option>
-            </select>
-            <span class="hint" data-hint="entry_side_mode"></span>
-          </label>
-          <label class="field">
-            <span class="field-label">LVL-фильтр</span>
-            <select id="f-lvl">
-              <option value="1">включён</option>
-              <option value="0">выключен</option>
-            </select>
-            <span class="hint" data-hint="lvl_filter"></span>
-          </label>
-          <label class="field">
-            <span class="field-label">MAX-серии</span>
-            <select id="f-max">
-              <option value="1">включены</option>
-              <option value="0">выключены</option>
-            </select>
-            <span class="hint" data-hint="max_enabled"></span>
-          </label>
-          <label class="field">
-            <span class="field-label">Scan workers</span>
-            <input type="number" id="f-workers" min="1" max="16" />
-            <span class="hint" data-hint="scan_workers"></span>
-          </label>
-          <label class="field">
-            <span class="field-label">Scan interval (сек)</span>
-            <input type="number" id="f-scan-iv" min="1" max="60" />
-            <span class="hint" data-hint="scan_interval_sec"></span>
-          </label>
-          <label class="field">
-            <span class="field-label">Signal timing</span>
-            <select id="f-timing">
-              <option value="live">live — формирующаяся</option>
-              <option value="closed">closed — только закрытые</option>
-            </select>
-            <span class="hint" data-hint="signal_timing"></span>
-          </label>
-          <label class="field">
-            <span class="field-label">Eval prev candle</span>
-            <select id="f-eval-prev">
-              <option value="1">да</option>
-              <option value="0">нет</option>
-            </select>
-            <span class="hint" data-hint="eval_prev_candle"></span>
-          </label>
-          <label class="field">
-            <span class="field-label">Live wick signals</span>
-            <select id="f-wick">
-              <option value="0">выкл</option>
-              <option value="1">вкл</option>
-            </select>
-            <span class="hint" data-hint="live_candle_wick_signals"></span>
-          </label>
-          <label class="field">
-            <span class="field-label">Send all bar alerts</span>
-            <select id="f-send-all">
-              <option value="1">да — MAX+профили</option>
-              <option value="0">нет — только paper</option>
-            </select>
-            <span class="hint" data-hint="send_all_bar_alerts"></span>
-          </label>
-          <label class="field">
-            <span class="field-label">Occupancy blocks paper</span>
-            <select id="f-occ-paper">
-              <option value="1">да</option>
-              <option value="0">нет</option>
-            </select>
-            <span class="hint" data-hint="occupancy_blocks_paper"></span>
-          </label>
-          <label class="field">
-            <span class="field-label">Occupancy blocks alerts</span>
-            <select id="f-occ-alerts">
-              <option value="0">нет</option>
-              <option value="1">да</option>
-            </select>
-            <span class="hint" data-hint="occupancy_blocks_alerts"></span>
-          </label>
-          <label class="field">
-            <span class="field-label">Occupancy scope</span>
-            <select id="f-occ-scope">
-              <option value="instrument">instrument</option>
-              <option value="bot">bot</option>
-            </select>
-            <span class="hint" data-hint="occupancy_scope"></span>
-          </label>
-          <label class="field">
-            <span class="field-label">Min confidence</span>
-            <input type="number" id="f-min-conf" min="0" max="1" step="0.05" />
-            <span class="hint" data-hint="min_confidence"></span>
-          </label>
-          <label class="field">
-            <span class="field-label">Telegram enabled</span>
-            <select id="f-tg-on">
-              <option value="0">выкл</option>
-              <option value="1">вкл</option>
-            </select>
-            <span class="hint" data-hint="telegram_enabled"></span>
-          </label>
-          <label class="field">
-            <span class="field-label">Telegram bot token</span>
-            <input type="password" id="f-tg-token" autocomplete="off" />
-          </label>
-          <label class="field">
-            <span class="field-label">Telegram chat id</span>
-            <input type="text" id="f-tg-chat" />
-          </label>
+        <!-- 3. Скан и сигналы -->
+        <section class="settings-block" id="sec-scan">
+          <header class="settings-block-head">
+            <h2>Скан и сигналы</h2>
+            <p>Параллельность и пауза круга. Поля Impulse (LVL/MAX/timing) — только у стратегии impulse.</p>
+          </header>
+          <div class="settings-grid">
+            <label class="field">
+              <span class="field-label">Scan workers</span>
+              <input type="number" id="f-workers" min="1" max="16" />
+              <span class="hint" data-hint="scan_workers"></span>
+            </label>
+            <label class="field">
+              <span class="field-label">Scan interval (сек)</span>
+              <input type="number" id="f-scan-iv" min="1" max="60" />
+              <span class="hint" data-hint="scan_interval_sec"></span>
+            </label>
+            <!-- Только impulse: continuation/LVL/MAX/timing/confidence -->
+            <div class="settings-grid field-span" id="impulse-scan-fields" data-for-strategy="impulse">
+            <label class="field">
+              <span class="field-label">Направление входа</span>
+              <select id="f-entry">
+                <option value="continuation">continuation — по импульсу</option>
+                <option value="bounce">bounce — отбой от LVL</option>
+              </select>
+              <span class="hint" data-hint="entry_side_mode"></span>
+            </label>
+            <label class="field">
+              <span class="field-label">LVL-фильтр</span>
+              <select id="f-lvl">
+                <option value="1">включён</option>
+                <option value="0">выключен</option>
+              </select>
+              <span class="hint" data-hint="lvl_filter"></span>
+            </label>
+            <label class="field">
+              <span class="field-label">MAX-серии</span>
+              <select id="f-max">
+                <option value="1">включены</option>
+                <option value="0">выключены</option>
+              </select>
+              <span class="hint" data-hint="max_enabled"></span>
+            </label>
+            <label class="field">
+              <span class="field-label">Signal timing</span>
+              <select id="f-timing">
+                <option value="live">live — формирующаяся</option>
+                <option value="closed">closed — только закрытые</option>
+              </select>
+              <span class="hint" data-hint="signal_timing"></span>
+            </label>
+            <label class="field">
+              <span class="field-label">Eval prev candle</span>
+              <select id="f-eval-prev">
+                <option value="1">да</option>
+                <option value="0">нет</option>
+              </select>
+              <span class="hint" data-hint="eval_prev_candle"></span>
+            </label>
+            <label class="field">
+              <span class="field-label">Live wick signals</span>
+              <select id="f-wick">
+                <option value="0">выкл</option>
+                <option value="1">вкл</option>
+              </select>
+              <span class="hint" data-hint="live_candle_wick_signals"></span>
+            </label>
+            <label class="field">
+              <span class="field-label">Send all bar alerts</span>
+              <select id="f-send-all">
+                <option value="1">да — MAX+профили</option>
+                <option value="0">нет — только paper</option>
+              </select>
+              <span class="hint" data-hint="send_all_bar_alerts"></span>
+            </label>
+            <label class="field">
+              <span class="field-label">Min confidence</span>
+              <input type="number" id="f-min-conf" min="0" max="1" step="0.05" />
+              <span class="hint" data-hint="min_confidence"></span>
+            </label>
+            </div>
+          </div>
+        </section>
 
-          <h2 class="settings-section-title">Impulse (алгоритм)</h2>
+        <!-- Strong Level: DGT+SMC, без Impulse-профилей / LVL / MAX -->
+        <!-- В DOM только при strategy=strong_level (иначе узел снимается в JS). -->
+        <section class="settings-block" id="sec-strong-level" data-for-strategy="strong_level">
+          <header class="settings-block-head">
+            <h2>Strong Level</h2>
+            <p>Вход у конфлюенса уровней DGT + SMC. Impulse-профили, LVL и MAX здесь не используются.</p>
+          </header>
+          <div class="settings-grid">
+            <label class="field">
+              <span class="field-label">Entry mode</span>
+              <select id="f-slv-entry">
+                <option value="bounce">bounce — отскок</option>
+                <option value="breakout">breakout — пробой</option>
+                <option value="both">both</option>
+              </select>
+            </label>
+            <label class="field">
+              <span class="field-label">Min sources</span>
+              <input type="number" id="f-slv-sources" min="1" max="10" step="1" />
+              <span class="hint">Сколько независимых источников уровня (DGT/SMC/swing) минимум.</span>
+            </label>
+            <label class="field">
+              <span class="field-label">Min level strength</span>
+              <input type="number" id="f-slv-strength" min="0" max="100" step="1" />
+              <span class="hint">0 = без порога; дефолт стратегии 68.</span>
+            </label>
+            <label class="field">
+              <span class="field-label">Block H1 flat</span>
+              <select id="f-slv-h1flat">
+                <option value="0">нет</option>
+                <option value="1">да — не входить во флэте H1</option>
+              </select>
+            </label>
+            <label class="field">
+              <span class="field-label">Require H1 alignment</span>
+              <select id="f-slv-h1align">
+                <option value="1">да</option>
+                <option value="0">нет</option>
+              </select>
+            </label>
+          </div>
+        </section>
 
-          <label class="field">
-            <span class="field-label">Count (баров REST)</span>
-            <input type="number" id="f-count" min="110" max="2000" />
-            <span class="hint" data-hint="count"></span>
-          </label>
-          <label class="field">
-            <span class="field-label">History period (trim lookback)</span>
-            <input type="number" id="f-history" min="20" max="500" />
-            <span class="hint" data-hint="history_period"></span>
-          </label>
-          <label class="field">
-            <span class="field-label">Trim low</span>
-            <input type="number" id="f-trim-low" min="0" max="90" />
-            <span class="hint" data-hint="trim_low_count"></span>
-          </label>
-          <label class="field">
-            <span class="field-label">Trim high</span>
-            <input type="number" id="f-trim-high" min="0" max="90" />
-            <span class="hint" data-hint="trim_high_count"></span>
-          </label>
-          <label class="field">
-            <span class="field-label">MAX % default</span>
-            <input type="number" id="f-max-pct" step="1" min="100" max="300" />
-            <span class="hint" data-hint="max_percent_default"></span>
-          </label>
-          <label class="field">
-            <span class="field-label">MAX % len=1</span>
-            <input type="number" id="f-max-pct-1" step="1" min="100" max="300" />
-            <span class="hint" data-hint="max_percent_series"></span>
-          </label>
-          <label class="field">
-            <span class="field-label">MAX % len=2</span>
-            <input type="number" id="f-max-pct-2" step="1" min="100" max="300" />
-            <span class="hint" data-hint="max_percent_series"></span>
-          </label>
-          <label class="field">
-            <span class="field-label">MAX only longest</span>
-            <select id="f-max-longest">
-              <option value="1">да</option>
-              <option value="0">нет</option>
-            </select>
-            <span class="hint" data-hint="max_only_longest"></span>
-          </label>
-          <label class="field">
-            <span class="field-label">Overlay forming HTF</span>
-            <select id="f-overlay-htf">
-              <option value="1">вкл</option>
-              <option value="0">выкл</option>
-            </select>
-            <span class="hint" data-hint="overlay_forming_htf"></span>
-          </label>
-          <label class="field">
-            <span class="field-label">M5 take (баров)</span>
-            <input type="number" id="f-m5" min="20" max="300" />
-            <span class="hint" data-hint="m5_take"></span>
-          </label>
-          <label class="field">
-            <span class="field-label">M15 take</span>
-            <input type="number" id="f-m15" min="20" max="300" />
-            <span class="hint" data-hint="m15_take"></span>
-          </label>
-          <label class="field">
-            <span class="field-label">M30 take</span>
-            <input type="number" id="f-m30" min="10" max="200" />
-            <span class="hint" data-hint="m30_take"></span>
-          </label>
+        <!-- Strong Trend Telegram: streak, без Impulse-профилей -->
+        <!-- В DOM только при strategy=strong_trend_telegram (иначе узел снимается в JS). -->
+        <section class="settings-block" id="sec-strong-trend" data-for-strategy="strong_trend_telegram">
+          <header class="settings-block-head">
+            <h2>Strong Trend Telegram</h2>
+            <p>N закрытых одноцветных M1. Impulse LVL / профили / MAX здесь не используются.</p>
+          </header>
+          <div class="settings-grid">
+            <label class="field">
+              <span class="field-label">Streak (свечей)</span>
+              <input type="number" id="f-st-streak" min="2" max="30" />
+              <span class="hint">Сколько закрытых свечей одного цвета подряд.</span>
+            </label>
+            <label class="field">
+              <span class="field-label">Строгость свечи</span>
+              <select id="f-st-strict">
+                <option value="strict">strict — без доджи</option>
+                <option value="with_doji">with_doji — доджи в серии</option>
+              </select>
+            </label>
+            <label class="field">
+              <span class="field-label">Min body/range</span>
+              <input type="number" id="f-st-min-body" min="0" max="1" step="0.05" />
+            </label>
+            <label class="field">
+              <span class="field-label">Max body/range (0=выкл)</span>
+              <input type="number" id="f-st-max-body" min="0" max="1" step="0.05" />
+            </label>
+            <label class="field">
+              <span class="field-label">Wait opposite then continue</span>
+              <select id="f-st-wait-opp">
+                <option value="0">нет</option>
+                <option value="1">да</option>
+              </select>
+            </label>
+            <label class="field">
+              <span class="field-label">Pullback to MA</span>
+              <select id="f-st-pullback">
+                <option value="0">выкл</option>
+                <option value="1">вкл</option>
+              </select>
+            </label>
+          </div>
+        </section>
 
-          <h2 class="settings-section-title">Профили Impulse</h2>
-          <div class="field-span profiles-wrap">
+        <!-- LLM Analyst: OpenRouter, гибрид, индикаторы, Telegram-кнопка -->
+        <section class="settings-block" id="sec-llm-analyst" data-for-strategy="llm_analyst">
+          <header class="settings-block-head">
+            <h2>LLM Analyst (OpenRouter)</h2>
+            <p>
+              Самостоятельный разбор графика или гибрид по сигналу другого бота.
+              Индикаторы (например <code>tv:smc_flow</code>) подмешиваются списком — без отдельного SMC-флага.
+              Скан пар не запускается: Start включает приём гибрида и Telegram-кнопок.
+            </p>
+          </header>
+          <div class="settings-grid">
+            <label class="field field-span">
+              <span class="field-label">Модель OpenRouter</span>
+              <input type="text" id="f-llm-model" list="llm-model-list" placeholder="openai/gpt-4.1-mini" autocomplete="off" />
+              <datalist id="llm-model-list"></datalist>
+              <span class="hint" data-hint="llm_model"></span>
+            </label>
+            <label class="field">
+              <span class="field-label">Temperature</span>
+              <input type="number" id="f-llm-temp" min="0" max="2" step="0.05" />
+            </label>
+            <label class="field">
+              <span class="field-label">Max tokens</span>
+              <input type="number" id="f-llm-max-tokens" min="64" max="8192" step="1" />
+            </label>
+            <label class="field">
+              <span class="field-label">Timeout (сек)</span>
+              <input type="number" id="f-llm-timeout" min="30" max="600" step="1" />
+            </label>
+            <label class="field">
+              <span class="field-label">Краткий вердикт</span>
+              <select id="f-llm-short">
+                <option value="1">да — 4 строки LONG/SHORT/NONE</option>
+                <option value="0">нет — развёрнутый JSON</option>
+              </select>
+            </label>
+            <label class="field">
+              <span class="field-label">MTF в промпт</span>
+              <select id="f-llm-mtf">
+                <option value="1">вкл</option>
+                <option value="0">выкл — только M1</option>
+              </select>
+            </label>
+            <label class="field">
+              <span class="field-label">M1 bars</span>
+              <input type="number" id="f-llm-m1" min="20" max="500" />
+            </label>
+            <label class="field">
+              <span class="field-label">M5 / M15 / H1</span>
+              <div class="row" style="gap:6px">
+                <input type="number" id="f-llm-m5" min="10" max="300" title="M5" style="width:5rem" />
+                <input type="number" id="f-llm-m15" min="10" max="300" title="M15" style="width:5rem" />
+                <input type="number" id="f-llm-h1" min="10" max="200" title="H1" style="width:5rem" />
+              </div>
+            </label>
+            <label class="field field-span">
+              <span class="field-label">Индикаторы в промпт (через запятую)</span>
+              <input type="text" id="f-llm-indicators" placeholder="tv:smc_flow, include:rsi" />
+              <span class="hint" data-hint="llm_indicator_ids"></span>
+            </label>
+            <label class="field field-span">
+              <span class="field-label">Вопрос по умолчанию (кнопка / API)</span>
+              <input type="text" id="f-llm-question" />
+            </label>
+            <label class="field">
+              <span class="field-label">Гибрид включён</span>
+              <select id="f-llm-hybrid">
+                <option value="0">выкл</option>
+                <option value="1">вкл — слушать source-бота</option>
+              </select>
+              <span class="hint" data-hint="llm_hybrid_enabled"></span>
+            </label>
+            <label class="field">
+              <span class="field-label">Source bot id</span>
+              <input type="text" id="f-llm-hybrid-src" placeholder="8 символов id бота" maxlength="16" />
+              <span class="hint" data-hint="llm_hybrid_source"></span>
+            </label>
+            <label class="field">
+              <span class="field-label">Публикация гибрида</span>
+              <select id="f-llm-hybrid-pub">
+                <option value="always">always — всегда</option>
+                <option value="agree_source">agree_source — только если согласен с source</option>
+                <option value="long_short_only">long_short_only — только LONG/SHORT</option>
+              </select>
+            </label>
+            <label class="field">
+              <span class="field-label">Кнопка в Telegram</span>
+              <select id="f-llm-tg-btn">
+                <option value="1">вкл</option>
+                <option value="0">выкл</option>
+              </select>
+            </label>
+            <label class="field field-span">
+              <span class="field-label">System prompt (пусто = дефолт)</span>
+              <textarea id="f-llm-system" rows="6" placeholder="Оставьте пустым для встроенного промпта long/short"></textarea>
+            </label>
+            <div class="field field-span">
+              <span class="field-label">Пробный анализ</span>
+              <div class="row" style="gap:8px;flex-wrap:wrap;align-items:center">
+                <input type="text" id="f-llm-test-symbol" placeholder="BTCUSDT" style="width:9rem" />
+                <button type="button" class="btn secondary" id="btn-llm-analyze">Analyze</button>
+                <span class="muted" id="llm-analyze-msg"></span>
+              </div>
+              <pre class="muted" id="llm-analyze-out" style="white-space:pre-wrap;max-height:16rem;overflow:auto;margin-top:8px"></pre>
+            </div>
+          </div>
+        </section>
+
+        <!-- RdnScalp: общие фильтры INP + блок активной rdn_* стратегии (park по data-for-strategy) -->
+        <section class="settings-block" id="sec-rdn-common" data-for-strategy="rdn_*">
+          <header class="settings-block-head">
+            <h2>RdnScalp — общие фильтры</h2>
+            <p>INP-фильтр вселенной для всех rdn_* сценариев. Параметры выбранной стратегии — ниже.</p>
+          </header>
+          <div class="settings-grid">
+            <label class="field">
+              <span class="field-label">Min turnover 24h (USDT)</span>
+              <input type="number" id="f-rdn-min-turn" min="0" step="100000" />
+              <span class="hint" data-hint="rdn_common_min_turnover"></span>
+            </label>
+            <label class="field">
+              <span class="field-label">Min |change| 24h %</span>
+              <input type="number" id="f-rdn-min-chg" min="0" step="0.5" />
+              <span class="hint" data-hint="rdn_common_min_change"></span>
+            </label>
+            <label class="field">
+              <span class="field-label">Только USDT linear</span>
+              <select id="f-rdn-linear">
+                <option value="1">да</option>
+                <option value="0">нет</option>
+              </select>
+            </label>
+            <label class="field">
+              <span class="field-label">Пауза пробоев (фаза)</span>
+              <select id="f-rdn-phase-pause">
+                <option value="0">нет</option>
+                <option value="1">да — не торговать пробои</option>
+              </select>
+              <span class="hint" data-hint="rdn_common_phase_pause"></span>
+            </label>
+          </div>
+        </section>
+
+        <section class="settings-block" id="sec-rdn-pull" data-for-strategy="rdn_pull">
+          <header class="settings-block-head">
+            <h2>rdn_pull — пробой «на потянуть»</h2>
+            <p>Вход чуть до сильного хая/лоя; фиксация двумя волнами.</p>
+          </header>
+          <div class="settings-grid">
+            <label class="field"><span class="field-label">TF уровня</span>
+              <select id="f-rdn-pull-tf"><option value="5">5</option><option value="15" selected>15</option><option value="60">60</option></select></label>
+            <label class="field"><span class="field-label">Pre-break %</span>
+              <input type="number" id="f-rdn-pull-pre" min="0" step="0.01" /></label>
+            <label class="field"><span class="field-label">Две волны выхода</span>
+              <select id="f-rdn-pull-2w"><option value="1">да</option><option value="0">нет</option></select></label>
+            <label class="field"><span class="field-label">Доля 1-й волны</span>
+              <input type="number" id="f-rdn-pull-w1" min="0" max="1" step="0.05" /></label>
+            <label class="field"><span class="field-label">Cancel retrace %</span>
+              <input type="number" id="f-rdn-pull-cancel" min="0" step="0.01" /></label>
+            <label class="field"><span class="field-label">Prefer majors</span>
+              <select id="f-rdn-pull-majors"><option value="1">да</option><option value="0">нет</option></select></label>
+          </div>
+        </section>
+
+        <section class="settings-block" id="sec-rdn-sweep" data-for-strategy="rdn_sweep">
+          <header class="settings-block-head">
+            <h2>rdn_sweep — заколы</h2>
+            <p>Прокол экстремума → откуп → закрепление.</p>
+          </header>
+          <div class="settings-grid">
+            <label class="field"><span class="field-label">TF</span>
+              <select id="f-rdn-sweep-tf"><option value="1" selected>1</option><option value="3">3</option><option value="5">5</option></select></label>
+            <label class="field"><span class="field-label">Pierce %</span>
+              <input type="number" id="f-rdn-sweep-pierce" min="0" step="0.01" /></label>
+            <label class="field"><span class="field-label">Reclaim timeout (сек)</span>
+              <input type="number" id="f-rdn-sweep-reclaim" min="1" step="1" /></label>
+            <label class="field"><span class="field-label">Require close beyond</span>
+              <select id="f-rdn-sweep-beyond"><option value="1">да</option><option value="0">нет</option></select></label>
+            <label class="field"><span class="field-label">Stop beyond extreme %</span>
+              <input type="number" id="f-rdn-sweep-stop" min="0" step="0.01" /></label>
+          </div>
+        </section>
+
+        <section class="settings-block" id="sec-rdn-structure" data-for-strategy="rdn_structure">
+          <header class="settings-block-head">
+            <h2>rdn_structure — слом структуры</h2>
+            <p>Слом коррекции после импульса.</p>
+          </header>
+          <div class="settings-grid">
+            <label class="field"><span class="field-label">TF</span>
+              <select id="f-rdn-struct-tf"><option value="5" selected>5</option><option value="15">15</option></select></label>
+            <label class="field"><span class="field-label">Min correction bars</span>
+              <input type="number" id="f-rdn-struct-bars" min="1" step="1" /></label>
+            <label class="field"><span class="field-label">Stop beyond impulse %</span>
+              <input type="number" id="f-rdn-struct-stop" min="0" step="0.01" /></label>
+            <label class="field"><span class="field-label">Leave runner %</span>
+              <input type="number" id="f-rdn-struct-runner" min="0" step="0.05" /></label>
+          </div>
+        </section>
+
+        <section class="settings-block" id="sec-rdn-retest" data-for-strategy="rdn_retest">
+          <header class="settings-block-head">
+            <h2>rdn_retest — ретест инициативы</h2>
+            <p>Ретест зоны сильного вылета.</p>
+          </header>
+          <div class="settings-grid">
+            <label class="field"><span class="field-label">Zone TF</span>
+              <select id="f-rdn-retest-tf"><option value="15" selected>15</option><option value="60">60</option></select></label>
+            <label class="field"><span class="field-label">Min impulse body/ATR</span>
+              <input type="number" id="f-rdn-retest-atr" min="0" step="0.1" /></label>
+            <label class="field"><span class="field-label">Max zone age (ч)</span>
+              <input type="number" id="f-rdn-retest-age" min="1" step="1" /></label>
+            <label class="field"><span class="field-label">Touch tolerance %</span>
+              <input type="number" id="f-rdn-retest-tol" min="0" step="0.01" /></label>
+          </div>
+        </section>
+
+        <section class="settings-block" id="sec-rdn-spoof" data-for-strategy="rdn_spoof">
+          <header class="settings-block-head">
+            <h2>rdn_spoof — спуферы</h2>
+            <p>Переставляемые плотности в стакане (нужен order book).</p>
+          </header>
+          <div class="settings-grid">
+            <label class="field"><span class="field-label">Wall vs median ×</span>
+              <input type="number" id="f-rdn-spoof-wall" min="1" step="0.5" /></label>
+            <label class="field"><span class="field-label">Min reposts</span>
+              <input type="number" id="f-rdn-spoof-reposts" min="1" step="1" /></label>
+            <label class="field"><span class="field-label">Confirm window (мс)</span>
+              <input type="number" id="f-rdn-spoof-win" min="100" step="100" /></label>
+            <label class="field"><span class="field-label">Enter on confirm only</span>
+              <select id="f-rdn-spoof-confirm"><option value="1">да</option><option value="0">нет</option></select></label>
+            <label class="field"><span class="field-label">Book depth</span>
+              <input type="number" id="f-rdn-spoof-depth" min="5" max="200" step="1" /></label>
+          </div>
+        </section>
+
+        <section class="settings-block" id="sec-rdn-density" data-for-strategy="rdn_density">
+          <header class="settings-block-head">
+            <h2>rdn_density — отскок от плотности</h2>
+            <p>Вход со скидкой от стены в стакане.</p>
+          </header>
+          <div class="settings-grid">
+            <label class="field"><span class="field-label">Wall vs median ×</span>
+              <input type="number" id="f-rdn-dens-wall" min="1" step="0.5" /></label>
+            <label class="field"><span class="field-label">Discount %</span>
+              <input type="number" id="f-rdn-dens-disc" min="0" step="0.01" /></label>
+            <label class="field"><span class="field-label">Stop beyond wall %</span>
+              <input type="number" id="f-rdn-dens-stop" min="0" step="0.01" /></label>
+            <label class="field"><span class="field-label">Eat exit ratio</span>
+              <input type="number" id="f-rdn-dens-eat" min="0" max="1" step="0.05" /></label>
+            <label class="field"><span class="field-label">Book depth</span>
+              <input type="number" id="f-rdn-dens-depth" min="5" max="200" step="1" /></label>
+          </div>
+        </section>
+
+        <section class="settings-block" id="sec-rdn-impulse-break" data-for-strategy="rdn_impulse_break">
+          <header class="settings-block-head">
+            <h2>rdn_impulse_break — пробой на импульс</h2>
+            <p>Снос локального уровня за короткое окно.</p>
+          </header>
+          <div class="settings-grid">
+            <label class="field"><span class="field-label">Level TF</span>
+              <select id="f-rdn-ib-tf"><option value="1" selected>1</option><option value="3">3</option><option value="5">5</option></select></label>
+            <label class="field"><span class="field-label">Pre-break %</span>
+              <input type="number" id="f-rdn-ib-pre" min="0" step="0.01" /></label>
+            <label class="field"><span class="field-label">Burst window (сек)</span>
+              <input type="number" id="f-rdn-ib-burst" min="0.5" step="0.5" /></label>
+            <label class="field"><span class="field-label">Exit on tape fade</span>
+              <select id="f-rdn-ib-fade"><option value="1">да</option><option value="0">нет</option></select></label>
+            <label class="field"><span class="field-label">Min turnover 24h</span>
+              <input type="number" id="f-rdn-ib-turn" min="0" step="1000000" /></label>
+          </div>
+        </section>
+
+        <section class="settings-block" id="sec-rdn-trendline" data-for-strategy="rdn_trendline">
+          <header class="settings-block-head">
+            <h2>rdn_trendline — наклонки</h2>
+            <p>Каскад касаний по трендовой линии.</p>
+          </header>
+          <div class="settings-grid">
+            <label class="field"><span class="field-label">TF</span>
+              <select id="f-rdn-tl-tf"><option value="5" selected>5</option><option value="15">15</option></select></label>
+            <label class="field"><span class="field-label">Min touches</span>
+              <input type="number" id="f-rdn-tl-touches" min="2" step="1" /></label>
+            <label class="field"><span class="field-label">With trend only</span>
+              <select id="f-rdn-tl-wtrend"><option value="1">да</option><option value="0">нет</option></select></label>
+            <label class="field"><span class="field-label">Stop beyond impulse %</span>
+              <input type="number" id="f-rdn-tl-stop" min="0" step="0.01" /></label>
+          </div>
+        </section>
+
+        <section class="settings-block" id="sec-rdn-vol-harvest" data-for-strategy="rdn_vol_harvest">
+          <header class="settings-block-head">
+            <h2>rdn_vol_harvest — сбор волатильности</h2>
+            <p>Микро-ТФ: те же паттерны на меньшем стейке.</p>
+          </header>
+          <div class="settings-grid">
+            <label class="field"><span class="field-label">Micro TF (сек)</span>
+              <input type="number" id="f-rdn-vh-tf" min="5" step="5" /></label>
+            <label class="field"><span class="field-label">Enable break</span>
+              <select id="f-rdn-vh-break"><option value="1">да</option><option value="0">нет</option></select></label>
+            <label class="field"><span class="field-label">Enable retest</span>
+              <select id="f-rdn-vh-retest"><option value="1">да</option><option value="0">нет</option></select></label>
+            <label class="field"><span class="field-label">Enable trendline</span>
+              <select id="f-rdn-vh-tl"><option value="1">да</option><option value="0">нет</option></select></label>
+            <label class="field"><span class="field-label">Enable structure</span>
+              <select id="f-rdn-vh-struct"><option value="1">да</option><option value="0">нет</option></select></label>
+            <label class="field"><span class="field-label">Stake scale</span>
+              <input type="number" id="f-rdn-vh-stake" min="0.05" max="1" step="0.05" /></label>
+            <label class="field"><span class="field-label">Max trades / hour</span>
+              <input type="number" id="f-rdn-vh-max" min="1" step="1" /></label>
+          </div>
+        </section>
+
+        <section class="settings-block" id="sec-rdn-knife" data-for-strategy="rdn_knife">
+          <header class="settings-block-head">
+            <h2>rdn_knife — ловля ножей</h2>
+            <p>Контртренд после пампа/дампа. Высокий риск — stake/leverage capped.</p>
+          </header>
+          <div class="settings-grid">
+            <label class="field"><span class="field-label">Min move 24h %</span>
+              <input type="number" id="f-rdn-knife-move" min="5" step="1" /></label>
+            <label class="field"><span class="field-label">Require book stall</span>
+              <select id="f-rdn-knife-stall"><option value="1">да</option><option value="0">нет</option></select></label>
+            <label class="field"><span class="field-label">Wall vs median ×</span>
+              <input type="number" id="f-rdn-knife-wall" min="1" step="0.5" /></label>
+            <label class="field"><span class="field-label">Leverage cap</span>
+              <input type="number" id="f-rdn-knife-lev" min="1" max="20" step="1" /></label>
+            <label class="field"><span class="field-label">Stake scale</span>
+              <input type="number" id="f-rdn-knife-stake" min="0.05" max="1" step="0.05" /></label>
+            <label class="field"><span class="field-label">No chase</span>
+              <select id="f-rdn-knife-chase"><option value="1">да — не догонять</option><option value="0">нет</option></select></label>
+          </div>
+        </section>
+
+        <!-- 4. Occupancy -->
+        <section class="settings-block" id="sec-occupancy">
+          <header class="settings-block-head">
+            <h2>Occupancy</h2>
+            <p>Блокировка новых входов/алертов, пока занят инструмент или бот.</p>
+          </header>
+          <div class="settings-grid">
+            <label class="field">
+              <span class="field-label">Occupancy blocks paper</span>
+              <select id="f-occ-paper">
+                <option value="1">да</option>
+                <option value="0">нет</option>
+              </select>
+              <span class="hint" data-hint="occupancy_blocks_paper"></span>
+            </label>
+            <label class="field">
+              <span class="field-label">Occupancy blocks alerts</span>
+              <select id="f-occ-alerts">
+                <option value="0">нет</option>
+                <option value="1">да</option>
+              </select>
+              <span class="hint" data-hint="occupancy_blocks_alerts"></span>
+            </label>
+            <label class="field">
+              <span class="field-label">Occupancy scope</span>
+              <select id="f-occ-scope">
+                <option value="instrument">instrument</option>
+                <option value="bot">bot</option>
+              </select>
+              <span class="hint" data-hint="occupancy_scope"></span>
+            </label>
+          </div>
+        </section>
+
+        <!-- 5. Impulse алгоритм -->
+        <section class="settings-block" id="sec-impulse" data-for-strategy="impulse">
+          <header class="settings-block-head">
+            <h2>Impulse (алгоритм)</h2>
+            <p>Trim-mean, пороги MAX, окно баров и HTF для LVL (M5/M15/M30).</p>
+          </header>
+          <div class="settings-grid">
+            <label class="field">
+              <span class="field-label">Count (баров REST)</span>
+              <input type="number" id="f-count" min="110" max="2000" />
+              <span class="hint" data-hint="count"></span>
+            </label>
+            <label class="field">
+              <span class="field-label">History period (trim lookback)</span>
+              <input type="number" id="f-history" min="20" max="500" />
+              <span class="hint" data-hint="history_period"></span>
+            </label>
+            <label class="field">
+              <span class="field-label">Trim low</span>
+              <input type="number" id="f-trim-low" min="0" max="90" />
+              <span class="hint" data-hint="trim_low_count"></span>
+            </label>
+            <label class="field">
+              <span class="field-label">Trim high</span>
+              <input type="number" id="f-trim-high" min="0" max="90" />
+              <span class="hint" data-hint="trim_high_count"></span>
+            </label>
+            <label class="field">
+              <span class="field-label">MAX % default</span>
+              <input type="number" id="f-max-pct" step="1" min="100" max="300" />
+              <span class="hint" data-hint="max_percent_default"></span>
+            </label>
+            <label class="field">
+              <span class="field-label">MAX % len=1</span>
+              <input type="number" id="f-max-pct-1" step="1" min="100" max="300" />
+              <span class="hint" data-hint="max_percent_series"></span>
+            </label>
+            <label class="field">
+              <span class="field-label">MAX % len=2</span>
+              <input type="number" id="f-max-pct-2" step="1" min="100" max="300" />
+              <span class="hint" data-hint="max_percent_series"></span>
+            </label>
+            <label class="field">
+              <span class="field-label">MAX only longest</span>
+              <select id="f-max-longest">
+                <option value="1">да</option>
+                <option value="0">нет</option>
+              </select>
+              <span class="hint" data-hint="max_only_longest"></span>
+            </label>
+            <label class="field">
+              <span class="field-label">Overlay forming HTF</span>
+              <select id="f-overlay-htf">
+                <option value="1">вкл</option>
+                <option value="0">выкл</option>
+              </select>
+              <span class="hint" data-hint="overlay_forming_htf"></span>
+            </label>
+            <label class="field">
+              <span class="field-label">M5 take (баров)</span>
+              <input type="number" id="f-m5" min="20" max="300" />
+              <span class="hint" data-hint="m5_take"></span>
+            </label>
+            <label class="field">
+              <span class="field-label">M15 take</span>
+              <input type="number" id="f-m15" min="20" max="300" />
+              <span class="hint" data-hint="m15_take"></span>
+            </label>
+            <label class="field">
+              <span class="field-label">M30 take</span>
+              <input type="number" id="f-m30" min="10" max="200" />
+              <span class="hint" data-hint="m30_take"></span>
+            </label>
+          </div>
+        </section>
+
+        <!-- 6. Профили -->
+        <section class="settings-block" id="sec-profiles" data-for-strategy="impulse">
+          <header class="settings-block-head">
+            <h2>Профили Impulse</h2>
+            <p>Каждый профиль — отдельный порог импульса (как на platform).</p>
+          </header>
+          <div class="profiles-wrap">
             <p class="hint" style="margin-bottom:8px" data-hint="profiles"></p>
-            <!-- Расшифровка колонок таблицы профилей -->
             <ul class="profiles-legend">
               <li><b>On</b> — профиль включён в скан (если выкл., сигналы этого профиля не ищутся).</li>
               <li><b>LVL</b> — для этого профиля нужен фильтр уровня: импульс засчитывается только при касании зоны LVL.</li>
               <li><b>Emoji / Label / Id</b> — значок, подпись в UI и технический ключ профиля.</li>
-              <!-- Как на platform: одно N + один множитель к trim-mean -->
               <li><b>Свечей (N)</b> — длина одноцветной серии (1–8), для которой считается порог.</li>
               <li><b>Множитель</b> — во сколько раз сумма тел серии из N свечей должна превысить trim-mean.</li>
             </ul>
@@ -289,89 +766,256 @@
               </table>
             </div>
           </div>
+        </section>
 
-          <h2 class="settings-section-title">Universe (какие пары сканировать)</h2>
+        <!-- 7. Universe -->
+        <section class="settings-block" id="sec-universe">
+          <header class="settings-block-head">
+            <h2>Universe</h2>
+            <p>Какие пары сканировать: all_linear / top_n / manual, whitelist и blacklist.</p>
+          </header>
+          <div class="settings-grid">
+            <label class="field">
+              <span class="field-label">Режим списка</span>
+              <select id="f-universe-mode">
+                <option value="all_linear">all_linear — все USDT linear</option>
+                <option value="top_n">top_n — топ по обороту</option>
+                <option value="manual">manual — только whitelist</option>
+                <option value="manual_plus_filters">manual + filters</option>
+              </select>
+              <span class="hint" data-hint="universe_mode"></span>
+            </label>
+            <label class="field">
+              <span class="field-label">Top N</span>
+              <input type="number" id="f-topn" min="0" max="1000" />
+              <span class="hint" data-hint="top_n"></span>
+            </label>
+            <label class="field">
+              <span class="field-label">Min turnover 24h (USDT)</span>
+              <input type="number" id="f-turnover" step="1000" />
+              <span class="hint" data-hint="min_turnover24h"></span>
+            </label>
+            <label class="field field-span">
+              <span class="field-label">Whitelist</span>
+              <textarea id="f-whitelist" placeholder="BTCUSDT, ETHUSDT"></textarea>
+              <span class="hint" data-hint="whitelist"></span>
+            </label>
+            <label class="field field-span">
+              <span class="field-label">Blacklist</span>
+              <textarea id="f-blacklist"></textarea>
+              <span class="hint" data-hint="blacklist"></span>
+            </label>
+          </div>
+        </section>
 
-          <label class="field">
-            <span class="field-label">Режим списка</span>
-            <select id="f-universe-mode">
-              <option value="all_linear">all_linear — все USDT linear</option>
-              <option value="top_n">top_n — топ по обороту</option>
-              <option value="manual">manual — только whitelist</option>
-              <option value="manual_plus_filters">manual + filters</option>
-            </select>
-            <span class="hint" data-hint="universe_mode"></span>
-          </label>
-          <label class="field">
-            <span class="field-label">Top N</span>
-            <input type="number" id="f-topn" min="0" max="1000" />
-            <span class="hint" data-hint="top_n"></span>
-          </label>
-          <label class="field">
-            <span class="field-label">Min turnover 24h (USDT)</span>
-            <input type="number" id="f-turnover" step="1000" />
-            <span class="hint" data-hint="min_turnover24h"></span>
-          </label>
-          <label class="field field-span">
-            <span class="field-label">Whitelist</span>
-            <textarea id="f-whitelist" placeholder="BTCUSDT, ETHUSDT"></textarea>
-            <span class="hint" data-hint="whitelist"></span>
-          </label>
-          <label class="field field-span">
-            <span class="field-label">Blacklist</span>
-            <textarea id="f-blacklist"></textarea>
-            <span class="hint" data-hint="blacklist"></span>
-          </label>
+        <!-- 8. Риск: размер позиции и базовые SL/TP -->
+        <section class="settings-block" id="sec-risk">
+          <header class="settings-block-head">
+            <h2>Риск и выход</h2>
+            <p>Размер позиции, плечо, стартовые SL/TP. Выход только по стопу или тейку (без max hold).</p>
+          </header>
+          <div class="settings-grid">
+            <label class="field">
+              <span class="field-label">Stake USDT</span>
+              <input type="number" id="f-stake" step="0.1" min="1" />
+              <span class="hint" data-hint="stake_usdt"></span>
+            </label>
+            <label class="field">
+              <span class="field-label">Стартовый баланс USDT</span>
+              <input type="number" id="f-start-balance" step="1" min="1" />
+              <span class="hint" data-hint="starting_balance_usdt"></span>
+            </label>
+            <label class="field">
+              <span class="field-label">Плечо</span>
+              <input type="number" id="f-leverage" min="1" max="50" />
+              <span class="hint" data-hint="leverage"></span>
+            </label>
+            <label class="field">
+              <span class="field-label">Max open trades</span>
+              <input type="number" id="f-max-open" min="0" max="500" step="1" placeholder="0 = ∞" />
+              <span class="hint" data-hint="max_open_trades"></span>
+            </label>
+            <label class="field">
+              <span class="field-label">Daily loss USDT</span>
+              <input type="number" id="f-daily-loss" step="1" min="0" placeholder="0 = без лимита" />
+              <span class="hint" data-hint="daily_loss_usdt"></span>
+            </label>
+            <label class="field">
+              <span class="field-label">SL %</span>
+              <input type="number" id="f-sl" step="0.01" min="0.01" />
+              <span class="hint" data-hint="sl_percent"></span>
+            </label>
+            <label class="field">
+              <span class="field-label">TP %</span>
+              <input type="number" id="f-tp" step="0.01" min="0.01" />
+              <span class="hint" data-hint="tp_percent"></span>
+            </label>
+          </div>
+        </section>
 
-          <h2 class="settings-section-title">Риск и выход (Bybit)</h2>
+        <!-- 8b. Отдельный подраздел: перенос SL на безубыток / трейл -->
+        <section class="settings-block settings-block-sl-be" id="sec-sl-be">
+          <header class="settings-block-head">
+            <h2>SL → безубыток</h2>
+            <p>
+              Когда цена ушла к TP через BE — перенести стоп (вход / BE / двухшагово),
+              буфер, триггер close|wick, порог активации и опциональный трейл.
+            </p>
+          </header>
+          <div class="settings-grid">
+            <label class="field">
+              <span class="field-label">Режим переноса SL</span>
+              <select id="f-sl-to-be">
+                <option value="off">не сдвигать SL</option>
+                <option value="entry">выставлять SL по цене сделки</option>
+                <option value="breakeven" selected>выставлять SL по цене безубыточности</option>
+                <option value="two_step">двухшагово: сначала вход, потом BE</option>
+              </select>
+              <span class="hint" data-hint="sl_to_be_mode"></span>
+            </label>
+            <label class="field">
+              <span class="field-label">Триггер переноса</span>
+              <select id="f-sl-to-be-trigger">
+                <option value="close" selected>по закрытию бара (close)</option>
+                <option value="wick">по тени (wick high/low)</option>
+              </select>
+              <span class="hint" data-hint="sl_to_be_trigger"></span>
+            </label>
+            <label class="field">
+              <span class="field-label">Буфер от BE/входа %</span>
+              <input type="number" id="f-sl-to-be-buffer" step="0.01" min="0" max="1" />
+              <span class="hint" data-hint="sl_to_be_buffer_percent"></span>
+            </label>
+            <label class="field">
+              <span class="field-label">Активация: % пути к TP</span>
+              <input type="number" id="f-sl-to-be-act-pct" step="1" min="0" max="100" />
+              <span class="hint hint-detail" data-hint="sl_to_be_activate_pct"></span>
+            </label>
+            <label class="field">
+              <span class="field-label">Активация: мин. R</span>
+              <input type="number" id="f-sl-to-be-act-r" step="0.1" min="0" max="10" />
+              <span class="hint" data-hint="sl_to_be_activate_r"></span>
+            </label>
+            <label class="field">
+              <span class="field-label">Трейл после BE</span>
+              <select id="f-sl-trail-after">
+                <option value="0" selected>выкл</option>
+                <option value="1">вкл</option>
+              </select>
+              <span class="hint" data-hint="sl_trail_after_be"></span>
+            </label>
+            <label class="field">
+              <span class="field-label">Дистанция трейла %</span>
+              <input type="number" id="f-sl-trail-pct" step="0.05" min="0" max="5" />
+              <span class="hint" data-hint="sl_trail_percent"></span>
+            </label>
+          </div>
+        </section>
 
-          <label class="field">
-            <span class="field-label">Stake USDT</span>
-            <input type="number" id="f-stake" step="0.1" min="1" />
-            <span class="hint" data-hint="stake_usdt"></span>
-          </label>
-          <label class="field">
-            <span class="field-label">Плечо</span>
-            <input type="number" id="f-leverage" min="1" max="50" />
-            <span class="hint" data-hint="leverage"></span>
-          </label>
-          <label class="field">
-            <span class="field-label">Max open trades</span>
-            <input type="number" id="f-max-open" min="1" max="50" />
-            <span class="hint" data-hint="max_open_trades"></span>
-          </label>
-          <label class="field">
-            <span class="field-label">Daily loss USDT</span>
-            <input type="number" id="f-daily-loss" step="1" min="0" />
-            <span class="hint" data-hint="daily_loss_usdt"></span>
-          </label>
-          <label class="field">
-            <span class="field-label">SL %</span>
-            <input type="number" id="f-sl" step="0.01" min="0.01" />
-            <span class="hint" data-hint="sl_percent"></span>
-          </label>
-          <label class="field">
-            <span class="field-label">TP %</span>
-            <input type="number" id="f-tp" step="0.01" min="0.01" />
-            <span class="hint" data-hint="tp_percent"></span>
-          </label>
-          <label class="field">
-            <span class="field-label">Max hold bars</span>
-            <input type="number" id="f-hold" min="1" max="120" />
-            <span class="hint" data-hint="max_hold_bars"></span>
-          </label>
-        </div>
+        <!-- 9. Telegram — multi-recipients как на platform (primary + subscribers) -->
+        <section class="settings-block" id="sec-telegram">
+          <header class="settings-block-head">
+            <h2>Telegram</h2>
+            <p>
+              HIT-алерты всем получателям: основной Chat ID + подписчики.
+              Несколько людей подключаются через /start (Discover) или вручную в списке.
+            </p>
+          </header>
+          <div class="settings-grid">
+            <label class="field">
+              <span class="field-label">Telegram enabled</span>
+              <select id="f-tg-on">
+                <option value="0">выкл</option>
+                <option value="1">вкл</option>
+              </select>
+              <span class="hint" data-hint="telegram_enabled"></span>
+            </label>
+            <label class="field">
+              <span class="field-label">Telegram bot token</span>
+              <input type="password" id="f-tg-token" autocomplete="off" />
+              <span class="hint">Токен бота от @BotFather.</span>
+            </label>
+            <label class="field">
+              <span class="field-label">Основной Chat ID</span>
+              <input type="text" id="f-tg-chat" placeholder="например 123456789" />
+              <span class="hint" data-hint="telegram_chat_id"></span>
+            </label>
+            <label class="field">
+              <span class="field-label">Автоподписка новых чатов</span>
+              <select id="f-tg-auto">
+                <option value="1">вкл — /start добавляет в рассылку</option>
+                <option value="0">выкл — только сохранённые id</option>
+              </select>
+              <span class="hint" data-hint="telegram_auto_subscribe"></span>
+            </label>
+            <label class="field field-span">
+              <span class="field-label">Подписчики (по одному chat id на строку)</span>
+              <textarea id="f-tg-subs" rows="4" class="tg-subs" placeholder="222222222&#10;333333333"></textarea>
+              <span class="hint" data-hint="telegram_subscribers"></span>
+            </label>
+            <div class="field field-span tg-recipients-box" id="tg-recipients-box">
+              <span class="field-label">Сейчас в рассылке</span>
+              <p class="muted" id="tg-recipients-summary">получателей: 0</p>
+              <ul class="tg-recipients-list" id="tg-recipients-list"></ul>
+            </div>
+            <label class="field">
+              <span class="field-label">LLM-кнопка на HIT</span>
+              <select id="f-tg-llm-btn">
+                <option value="1">вкл — «Доп. анализ нейросетью»</option>
+                <option value="0">выкл</option>
+              </select>
+              <span class="hint" data-hint="telegram_analyst_llm_enabled"></span>
+            </label>
+            <label class="field">
+              <span class="field-label">Analyst bot id</span>
+              <input type="text" id="f-tg-analyst-id" placeholder="пусто = первый running llm_analyst" maxlength="16" />
+              <span class="hint" data-hint="telegram_analyst_bot_id"></span>
+            </label>
+            <div class="field field-span tg-actions">
+              <span class="field-label">Действия</span>
+              <div class="row" style="gap:8px;flex-wrap:wrap">
+                <button type="button" class="btn secondary" id="btn-tg-discover">Discover (/start)</button>
+                <button type="button" class="btn secondary" id="btn-tg-test">Тест всем</button>
+              </div>
+              <span class="muted" id="tg-action-msg"></span>
+              <span class="hint">
+                Discover читает getUpdates: напишите боту /start в Telegram, затем нажмите кнопку —
+                chat id попадёт в подписчики (если автоподписка вкл).
+              </span>
+            </div>
+          </div>
+        </section>
 
-        <div class="settings-actions">
+        <!-- 10. Конфигурация JSON — свёрнута по умолчанию, открывается кнопкой -->
+        <section class="settings-block settings-block-collapsible is-collapsed" id="sec-json">
+          <header class="settings-block-head settings-block-head-row">
+            <div>
+              <h2>Конфигурация (JSON)</h2>
+              <p>
+                Полный снимок настроек (как на platform). По умолчанию скрыт — откройте кнопкой, если нужно править вручную.
+              </p>
+            </div>
+            <button type="button" class="btn secondary" id="btn-toggle-json" aria-expanded="false" aria-controls="json-panel">Показать JSON</button>
+          </header>
+          <div class="settings-collapse-body" id="json-panel" hidden>
+            <label class="field field-span config-json-field">
+              <span class="field-label">settings JSON</span>
+              <textarea id="f-config-json" rows="18" spellcheck="false" class="config-json"></textarea>
+              <span class="hint" data-hint="config_json"></span>
+            </label>
+          </div>
+        </section>
+
+        <div class="settings-actions settings-actions-sticky">
           <button type="submit" class="btn">Сохранить настройки</button>
           <a class="btn secondary" id="link-bot-bottom" href="#">К боту</a>
           <span class="muted" id="save-msg"></span>
         </div>
       </form>
-    </section>
+    </div>
   </main>
-  <script src="/static/nav.js"></script>
-  <script src="/static/hints.js"></script>
-  <script src="/static/bot-settings.js"></script>
+  <script src="/static/nav.js?v=nav7"></script>
+  <script src="/static/hints.js?v=llm-analyst1"></script>
+  <script src="/static/bot-settings.js?v=runctl2"></script>
 </body>
 </html>

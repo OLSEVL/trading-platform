@@ -1,0 +1,35 @@
+[Unit]
+Description=Impulse trading platform API (FastAPI/uvicorn :8090)
+Documentation=file:///home/o/trading-platform/README.md
+After=network-online.target mysql.service
+Wants=network-online.target
+Requires=mysql.service
+StartLimitIntervalSec=0
+
+[Service]
+Type=simple
+User=o
+Group=o
+WorkingDirectory=/home/o/trading-platform
+# .env читает pydantic из WorkingDirectory; PYTHONUNBUFFERED — сразу в journal/log
+Environment=HOME=/home/o
+Environment=PYTHONUNBUFFERED=1
+Environment=PATH=/home/o/trading-platform/.venv/bin:/usr/local/bin:/usr/bin:/bin
+# entry-point impulse-api → host/port из IMPULSE_* (.env)
+ExecStart=/home/o/trading-platform/.venv/bin/impulse-api
+# Перед стартом добить возможный «осиротевший» старый процесс: иначе новый
+# не забиндит :8090 и останется вторым нерабочим инстансом. Паттерн — точная
+# командная строка сервиса (не трогаем посторонние процессы).
+ExecStartPre=-/usr/bin/pkill -f "/home/o/trading-platform/.venv/bin/python3 /home/o/trading-platform/.venv/bin/impulse-api"
+# При остановке/рестарте убивать всю группу процессов (воркеры/потоки).
+KillMode=control-group
+TimeoutStopSec=30
+Restart=always
+RestartSec=5
+TimeoutStartSec=90
+# После ребута MySQL может ещё подниматься — несколько попыток
+StandardOutput=append:/home/o/trading-platform/data/logs/impulse-api.log
+StandardError=append:/home/o/trading-platform/data/logs/impulse-api.log
+
+[Install]
+WantedBy=multi-user.target

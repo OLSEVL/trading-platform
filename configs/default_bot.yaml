@@ -12,7 +12,6 @@ risk:
   leverage: 5
   sl_percent: 0.35
   tp_percent: 0.55
-  max_hold_bars: 5
 universe:
   mode: top_n
   top_n: 30

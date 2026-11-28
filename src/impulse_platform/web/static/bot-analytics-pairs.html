@@ -1,0 +1,71 @@
+<!DOCTYPE html>
+<!-- Аналитика пар бота — /bots/{id}/analytics/pairs. -->
+<html lang="ru">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Аналитика пар · Trading</title>
+  <link rel="stylesheet" href="/static/app.css?v=ui-flat2" />
+</head>
+<body class="page-analytics">
+  <header class="top">
+    <div class="row">
+      <nav id="main-nav" class="main-nav"></nav>
+      <span class="brand-sep">/</span>
+      <a class="brand" id="bot-name-link" href="#">Bot</a>
+      <span class="brand-sep">/</span>
+      <div class="brand">Аналитика пар</div>
+    </div>
+    <div class="row">
+      <a class="btn secondary" href="/bots/analytics" id="link-analytics">← К аналитике ботов</a>
+      <a class="btn secondary" id="link-bot" href="#">К боту</a>
+    </div>
+  </header>
+
+  <main class="wrap analytics-page">
+    <p class="page-lead">
+      Winrate по каждой валютной паре во времени для выбранного бота.
+    </p>
+
+    <section class="panel analytics-toolbar">
+      <label class="field inline">
+        <span class="field-label">Бот</span>
+        <select id="f-bot"></select>
+      </label>
+      <label class="field inline">
+        <span class="field-label">Период</span>
+        <select id="f-hours"></select>
+      </label>
+      <label class="field inline">
+        <span class="field-label">Интервал</span>
+        <select id="f-interval"></select>
+      </label>
+    </section>
+
+    <div id="overall" class="analytics-overall" hidden></div>
+    <div id="charts" class="analytics-charts"></div>
+    <div id="empty" class="panel muted" hidden>Нет сделок по парам за выбранный период.</div>
+    <div id="table-wrap" class="panel analytics-table-wrap" hidden>
+      <div class="overflow-x">
+        <table class="analytics-table" id="tbl">
+          <thead>
+            <tr>
+              <th>Время</th>
+              <th>Пара</th>
+              <th>Сделок</th>
+              <th>Wins</th>
+              <th>Losses</th>
+              <th>Winrate</th>
+            </tr>
+          </thead>
+          <tbody></tbody>
+        </table>
+      </div>
+    </div>
+  </main>
+
+  <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.6/dist/chart.umd.min.js" crossorigin="anonymous"></script>
+  <script src="/static/nav.js?v=nav7"></script>
+  <script src="/static/bot-analytics-pairs.js?v=analytics2"></script>
+</body>
+</html>

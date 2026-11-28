@@ -1,0 +1,94 @@
+<!DOCTYPE html>
+<!-- История сделок — /bots/trades (порт platform /bots/trades). -->
+<html lang="ru">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>История сделок · Trading</title>
+  <link rel="stylesheet" href="/static/app.css?v=ui-flat2" />
+</head>
+<body class="page-trades-history">
+  <header class="top">
+    <div class="row">
+      <nav id="main-nav" class="main-nav"></nav>
+      <span class="brand-sep">/</span>
+      <div class="brand">История сделок</div>
+    </div>
+    <div class="row">
+      <a class="btn secondary" href="/bots/live-trades">Лента (2 ч)</a>
+      <a class="btn secondary" href="/bots">← К ботам</a>
+    </div>
+  </header>
+
+  <main class="wrap live-trades-page">
+    <div class="row between live-trades-head">
+      <h1>История сделок</h1>
+      <div class="muted" id="hist-meta">Загрузка…</div>
+    </div>
+    <p class="page-lead">
+      Вся история из MySQL · фильтр по боту и результату на сервере · по 50 на страницу.
+      Win/loss по PnL (Bybit paper/demo/live).
+    </p>
+
+    <!-- Как platform: bot_id + result, Apply через GET (URL шарится). -->
+    <section class="panel live-trades-toolbar analytics-toolbar" aria-label="Фильтры истории">
+      <label class="field inline">
+        <span class="field-label">Бот</span>
+        <select id="f-bot" title="Фильтр по боту — вся история">
+          <option value="">Все боты</option>
+        </select>
+      </label>
+      <label class="field inline">
+        <span class="field-label">Результат</span>
+        <select id="f-result" title="pending / win / loss / draw">
+          <option value="">Все результаты</option>
+          <option value="pending">pending</option>
+          <option value="win">win</option>
+          <option value="loss">loss</option>
+          <option value="draw">draw</option>
+        </select>
+      </label>
+      <button type="button" class="btn" id="btn-apply">Применить</button>
+      <a class="btn secondary" id="btn-reset" href="/bots/trades">Сбросить</a>
+    </section>
+
+    <section class="panel live-trades-table-wrap">
+      <div class="overflow-x">
+        <table class="live-trades-table" id="hist-tbl">
+          <thead>
+            <tr>
+              <th>ID</th>
+              <th>Бот</th>
+              <th>Пара</th>
+              <th>Сторона</th>
+              <th>Режим</th>
+              <th>Вход</th>
+              <th>Qty</th>
+              <th>Время входа</th>
+              <th>Выход</th>
+              <th>Закрыта</th>
+              <th>Статус</th>
+              <th>Результат</th>
+              <th>PnL</th>
+              <th>Причина</th>
+              <th></th>
+            </tr>
+          </thead>
+          <tbody id="hist-body">
+            <tr><td colspan="15" class="live-empty">Загрузка…</td></tr>
+          </tbody>
+        </table>
+      </div>
+    </section>
+
+    <nav class="hist-pager row between" id="hist-pager" aria-label="Страницы" hidden>
+      <button type="button" class="btn secondary" id="pg-prev">← Назад</button>
+      <span class="muted" id="pg-label">—</span>
+      <button type="button" class="btn secondary" id="pg-next">Вперёд →</button>
+    </nav>
+  </main>
+
+  <script src="/static/nav.js?v=nav7"></script>
+  <script src="/static/bots-trades.js?v=hist1"></script>
+</body>
+</html>

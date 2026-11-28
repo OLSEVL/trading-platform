@@ -1,0 +1,129 @@
+<!DOCTYPE html>
+<!-- Бэктест бота — /bots/{id}/backtest (порт UX platform). -->
+<html lang="ru">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Бэктест · Trading</title>
+  <link rel="stylesheet" href="/static/app.css?v=ui-flat2" />
+</head>
+<body class="page-backtest">
+  <header class="top">
+    <div class="row">
+      <nav id="main-nav" class="main-nav"></nav>
+      <span class="brand-sep">/</span>
+      <a class="brand" id="bot-name-link" href="#">Bot</a>
+      <span class="brand-sep">/</span>
+      <div class="brand">Бэктест</div>
+    </div>
+    <div class="row">
+      <a class="btn secondary" id="link-bot" href="#">← К боту</a>
+      <a class="btn secondary" id="link-settings" href="#">Настройки</a>
+    </div>
+  </header>
+
+  <main class="wrap backtest-page">
+    <section class="panel backtest-form">
+      <div id="bt-status" class="backtest-status">Бэктест не запущен.</div>
+      <div class="row backtest-controls">
+        <label class="field inline">
+          <span class="field-label">Период</span>
+          <select id="bt-hours">
+            <option value="1">Последний 1 ч</option>
+            <option value="6">Последние 6 ч</option>
+            <option value="24" selected>Последние 24 ч</option>
+            <option value="72">Последние 3 дня</option>
+            <option value="168">Последняя неделя</option>
+          </select>
+        </label>
+        <button class="btn" type="button" id="bt-run">Прогнать</button>
+        <button class="btn secondary" type="button" id="bt-cancel" hidden>Отменить</button>
+      </div>
+      <!-- Те же 4 режима, что в настройках бота; список пар резолвится перед POST /backtests. -->
+      <div class="settings-grid bt-universe" id="bt-universe">
+        <label class="field">
+          <span class="field-label">Режим списка</span>
+          <select id="bt-universe-mode">
+            <option value="all_linear">all_linear — все USDT linear</option>
+            <option value="top_n">top_n — топ по обороту</option>
+            <option value="manual">manual — только whitelist</option>
+            <option value="manual_plus_filters">manual + filters</option>
+          </select>
+        </label>
+        <label class="field" id="bt-topn-wrap">
+          <span class="field-label">Top N</span>
+          <input type="number" id="bt-topn" min="0" max="1000" />
+        </label>
+        <label class="field">
+          <span class="field-label">Min turnover 24h (USDT)</span>
+          <input type="number" id="bt-turnover" step="1000" />
+        </label>
+        <label class="field field-span">
+          <span class="field-label">Whitelist</span>
+          <textarea id="bt-whitelist" placeholder="BTCUSDT, ETHUSDT" rows="2"></textarea>
+        </label>
+        <label class="field field-span">
+          <span class="field-label">Blacklist</span>
+          <textarea id="bt-blacklist" placeholder="USDCUSDT, USDEUSDT" rows="2"></textarea>
+        </label>
+        <p class="hint field-span" id="bt-universe-hint">Список пар соберётся по режиму в момент «Прогнать» (как «Обновить universe»).</p>
+      </div>
+      <div id="bt-progress-wrap" class="bt-progress" hidden>
+        <div class="row between">
+          <span id="bt-progress-label">Прогон…</span>
+          <span id="bt-progress-pct" class="mono">0%</span>
+        </div>
+        <div class="bt-progress-bar"><div class="bt-progress-fill" id="bt-progress-fill"></div></div>
+      </div>
+    </section>
+
+    <p id="bt-empty" class="hint" hidden>
+      Прогон завершён, сделок нет: стратегия не дала входов на этом периоде (или истории мало для анализа).
+    </p>
+    <section id="bt-metrics" class="backtest-metrics" hidden></section>
+    <section id="bt-equity-wrap" class="panel" hidden>
+      <h2>Equity</h2>
+      <svg id="bt-equity" viewBox="0 0 800 160" preserveAspectRatio="none"></svg>
+    </section>
+    <section id="bt-table-wrap" class="panel analytics-table-wrap" hidden>
+      <div class="overflow-x">
+        <table class="analytics-table" id="bt-tbl">
+          <thead>
+            <tr>
+              <th>Вход</th><th>Пара</th><th>Сторона</th><th>Entry</th><th>Exit</th>
+              <th>Причина</th><th>PnL</th>
+            </tr>
+          </thead>
+          <tbody></tbody>
+        </table>
+      </div>
+    </section>
+
+    <section class="panel bt-history">
+      <h2>История прогонов</h2>
+      <p class="hint">Клик по строке — открыть результат.</p>
+      <div class="overflow-x">
+        <table class="analytics-table" id="bt-hist">
+          <thead>
+            <tr>
+              <th>Когда</th>
+              <th>Период</th>
+              <th>Пары</th>
+              <th>Статус</th>
+              <th>Сделок</th>
+              <th>WR</th>
+              <th>PnL</th>
+              <th></th>
+            </tr>
+          </thead>
+          <tbody></tbody>
+        </table>
+      </div>
+      <p id="bt-hist-empty" class="muted" hidden>Прогонов ещё нет.</p>
+    </section>
+  </main>
+
+  <script src="/static/nav.js?v=nav7"></script>
+  <script src="/static/bot-backtest.js?v=bt9"></script>
+</body>
+</html>

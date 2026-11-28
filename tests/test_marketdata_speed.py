@@ -33,6 +33,17 @@ def test_merge_candles_prefers_incoming_and_trims():
     assert max(by_t) == 1000 + 5 * 60
 
 
+def test_save_drops_bars_older_than_history_days(tmp_path: Path):
+    arch = FeatherCandleArchive(tmp_path, maxlen=5000, history_days=2)
+    now = int(time.time())
+    old = _bars(10, start=now - 10 * 86400)
+    fresh = _bars(5, start=now - 3 * 3600)
+    arch.save("BTCUSDT", "1", old + fresh)
+    loaded = arch.load("BTCUSDT", "1")
+    assert len(loaded) == 5
+    assert loaded[0].time >= now - 2 * 86400
+
+
 def test_feather_roundtrip(tmp_path: Path):
     arch = FeatherCandleArchive(tmp_path, maxlen=100)
     series = _bars(40)
@@ -52,6 +63,22 @@ def test_archive_flush_from_store(tmp_path: Path):
     n = arch.flush_from_store(store)
     assert n == 1
     assert arch.load("ETHUSDT", "1", limit=10)[-1].time == store.last_time("ETHUSDT", "1")
+
+
+def test_flush_keeps_older_disk_bars(tmp_path: Path):
+    """RAM-хвост не должен стирать более длинную историю на диске."""
+    store = CandleStore(maxlen=20)
+    arch = FeatherCandleArchive(tmp_path, maxlen=200)
+    old = _bars(80, start=1_700_000_000)
+    arch.save("BTCUSDT", "1", old)
+    # В RAM только последние 20 баров (как после скана)
+    store.set_series("BTCUSDT", "1", old[-20:])
+    arch.mark_dirty("BTCUSDT", "1")
+    arch.flush_from_store(store)
+    loaded = arch.load("BTCUSDT", "1")
+    assert len(loaded) == 80
+    assert loaded[0].time == old[0].time
+    assert loaded[-1].time == old[-1].time
 
 
 def test_store_merge_and_age():

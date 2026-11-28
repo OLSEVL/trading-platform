@@ -48,6 +48,14 @@ IMPULSE_KEYS = {
     "lvl_filter",
     "max_enabled",
     "entry_side_mode",
+    # Telegram multi-recipients (как на platform)
+    "telegram_enabled",
+    "telegram_bot_token",
+    "telegram_chat_id",
+    "telegram_subscribers",
+    "telegram_auto_subscribe",
+    "telegram_send_chart",
+    "telegram_chart_candles",
 }
 
 

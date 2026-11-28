@@ -1,0 +1,1321 @@
+<!doctype html>
+<html lang="ru">
+<head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <!-- Не кэшировать: на удалённых ПК иначе остаётся старая версия -->
+    <meta http-equiv="Cache-Control" content="no-cache, no-store, must-revalidate">
+    <meta http-equiv="Pragma" content="no-cache">
+    <meta http-equiv="Expires" content="0">
+    <meta name="color-scheme" content="dark">
+    <meta name="description" content="Пособие для новичка по стратегиям RdnScalp: пробои, заколы, сломы, ретесты, плотности, наклонки, сбор волатильности и ножи — с пошаговыми анимациями, схемами и чеклистом.">
+    <title>RdnScalp — стратегии скальпинга для новичка</title>
+    <style>
+        /*
+         * Автономная страница (как sweep_raid / ts_sniper в старом platform):
+         * стили + SVG внутри одного HTML, можно открыть локально без сервера.
+         */
+        :root {
+            --page: #0a1218;
+            --surface: #121e28;
+            --surface-2: #182634;
+            --line: #2c3d4f;
+            --text: #eef3f8;
+            --muted: #9aafc0;
+            --green: #3dba86;
+            --green-soft: #15392e;
+            --red: #e87980;
+            --red-soft: #3a2226;
+            --blue: #6ba8e8;
+            --blue-soft: #1a3348;
+            --amber: #e0b35a;
+            --amber-soft: #3f3218;
+            --chart: #0d1822;
+            --radius: 16px;
+            --content: 1100px;
+        }
+        * { box-sizing: border-box; }
+        html { scroll-behavior: smooth; }
+        body {
+            margin: 0;
+            background:
+                radial-gradient(ellipse 80% 50% at 10% -10%, #1a2f3f 0%, transparent 55%),
+                radial-gradient(ellipse 60% 40% at 95% 5%, #1e2a22 0%, transparent 45%),
+                var(--page);
+            color: var(--text);
+            font-family: "Segoe UI", ui-sans-serif, system-ui, sans-serif;
+            font-size: 16.5px;
+            line-height: 1.65;
+        }
+        a { color: var(--blue); }
+        .page { width: min(calc(100% - 28px), var(--content)); margin: 0 auto; }
+        .hero { padding: 56px 0 36px; border-bottom: 1px solid var(--line); }
+        .eyebrow {
+            margin: 0 0 10px; color: var(--amber); font-size: 0.78rem;
+            font-weight: 700; letter-spacing: 0.14em; text-transform: uppercase;
+        }
+        h1 {
+            margin: 0 0 14px; font-size: clamp(1.7rem, 3.5vw, 2.55rem);
+            line-height: 1.15; letter-spacing: -0.02em;
+        }
+        h2 { margin: 0 0 8px; font-size: 1.45rem; letter-spacing: -0.01em; }
+        h3 { margin: 18px 0 8px; font-size: 1.08rem; }
+        h3:first-child { margin-top: 0; }
+        h4 { margin: 14px 0 6px; font-size: 0.98rem; color: var(--amber); }
+        .lede { margin: 0; max-width: 70ch; color: var(--muted); font-size: 1.05rem; }
+        .pills { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 22px; }
+        .pill {
+            padding: 6px 12px; border: 1px solid var(--line); border-radius: 999px;
+            background: var(--surface); color: var(--muted); font-size: 0.82rem;
+        }
+        .pill strong { color: var(--text); font-weight: 600; }
+        nav.toc {
+            display: flex; flex-wrap: wrap; gap: 10px 16px; padding: 16px 0;
+            border-bottom: 1px solid var(--line); position: sticky; top: 0; z-index: 5;
+            background: color-mix(in srgb, var(--page) 92%, transparent);
+            backdrop-filter: blur(8px);
+        }
+        nav.toc a { text-decoration: none; color: var(--muted); font-size: 0.84rem; }
+        nav.toc a:hover { color: var(--text); }
+        section { padding: 40px 0; border-bottom: 1px solid var(--line); scroll-margin-top: 64px; }
+        .section-lead { margin: 0 0 20px; color: var(--muted); max-width: 72ch; }
+        .prose p { margin: 0 0 12px; color: var(--muted); max-width: 78ch; }
+        .prose p strong, .card strong { color: var(--text); }
+        .prose ol, .prose ul { margin: 0 0 14px; padding-left: 1.25em; color: var(--muted); }
+        .prose li { margin: 5px 0; }
+        .grid-2 { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; }
+        .grid-3 { display: grid; grid-template-columns: repeat(3, 1fr); gap: 14px; }
+        @media (max-width: 900px) {
+            .grid-2, .grid-3 { grid-template-columns: 1fr; }
+            nav.toc { position: static; }
+        }
+        .card {
+            background: var(--surface); border: 1px solid var(--line);
+            border-radius: var(--radius); padding: 18px;
+        }
+        .card p { margin: 0 0 10px; color: var(--muted); }
+        .card p:last-child { margin-bottom: 0; }
+        .card ul, .card ol { margin: 8px 0 0; padding-left: 1.15em; color: var(--muted); }
+        .card li { margin: 4px 0; }
+        .verdict {
+            background: linear-gradient(135deg, var(--green-soft), var(--surface));
+            border-color: color-mix(in srgb, var(--green) 35%, var(--line));
+        }
+        .verdict strong { color: var(--green); }
+        .do { border-color: color-mix(in srgb, var(--green) 40%, var(--line)); }
+        .dont { border-color: color-mix(in srgb, var(--red) 40%, var(--line)); }
+        .algo {
+            font-family: ui-monospace, "Cascadia Code", Consolas, monospace;
+            font-size: 0.84rem; line-height: 1.55; background: var(--chart);
+            border: 1px solid var(--line); border-radius: 12px; padding: 16px 18px;
+            overflow-x: auto; white-space: pre-wrap; color: #c8d8e6;
+        }
+        .checklist { list-style: none; padding: 0; margin: 0; }
+        .checklist li {
+            position: relative; padding: 10px 12px 10px 40px; margin: 0 0 8px;
+            background: var(--surface-2); border: 1px solid var(--line); border-radius: 10px;
+            color: var(--muted);
+        }
+        .checklist li::before {
+            content: ""; position: absolute; left: 12px; top: 14px;
+            width: 16px; height: 16px; border: 2px solid var(--green); border-radius: 4px;
+        }
+        .quote {
+            margin: 0 0 16px; padding: 14px 16px; border-left: 3px solid var(--amber);
+            background: var(--amber-soft); border-radius: 0 10px 10px 0;
+            color: var(--text); font-style: italic;
+        }
+        table.dict { width: 100%; border-collapse: collapse; font-size: 0.92rem; }
+        table.dict th, table.dict td {
+            text-align: left; padding: 10px 12px; border-bottom: 1px solid var(--line); vertical-align: top;
+        }
+        table.dict th { color: var(--muted); font-weight: 600; width: 28%; }
+        .diagram-wrap {
+            background: var(--chart); border: 1px solid var(--line);
+            border-radius: var(--radius); padding: 12px; margin: 16px 0;
+        }
+        .diagram-wrap svg { width: 100%; height: auto; display: block; }
+        .diagram-cap { margin: 8px 0 0; color: var(--muted); font-size: 0.88rem; }
+        .steps { counter-reset: step; display: grid; gap: 12px; }
+        .step {
+            display: grid; grid-template-columns: 42px 1fr; gap: 12px; align-items: start;
+            background: var(--surface); border: 1px solid var(--line); border-radius: 12px; padding: 14px;
+        }
+        .step::before {
+            counter-increment: step; content: counter(step); width: 34px; height: 34px;
+            border-radius: 50%; display: grid; place-items: center;
+            background: var(--blue-soft); color: var(--blue); font-weight: 700; font-size: 0.9rem;
+        }
+        .step h3 { margin: 0 0 4px; }
+        .step p { margin: 0; color: var(--muted); font-size: 0.92rem; }
+        .note, .warn {
+            margin: 16px 0 0; padding: 12px 14px; border-radius: 10px;
+            color: var(--muted); font-size: 0.9rem;
+        }
+        .note {
+            background: var(--blue-soft);
+            border: 1px solid color-mix(in srgb, var(--blue) 30%, var(--line));
+        }
+        .warn {
+            background: var(--amber-soft);
+            border: 1px solid color-mix(in srgb, var(--amber) 40%, var(--line));
+            margin-bottom: 18px;
+        }
+        .tag {
+            display: inline-block; padding: 2px 8px; border-radius: 6px;
+            background: var(--surface-2); border: 1px solid var(--line);
+            font-size: 0.78rem; color: var(--amber); margin-right: 6px;
+        }
+        .sys {
+            margin: 0 0 22px; padding: 20px; border: 1px solid var(--line);
+            border-radius: var(--radius); background: var(--surface);
+        }
+        .sys > h3 { margin-top: 0; font-size: 1.22rem; }
+        .meta-row { display: flex; flex-wrap: wrap; gap: 8px; margin: 0 0 12px; }
+        footer { padding: 28px 0 48px; color: var(--muted); font-size: 0.85rem; }
+        .src-list { margin: 0; padding-left: 1.2em; color: var(--muted); }
+        .src-list li { margin: 4px 0; }
+
+        /* ---- Chart SVG (как в sweep_raid_strategy_beginner.html) ---- */
+        .chart {
+            width: 100%;
+            height: auto;
+            display: block;
+            background: var(--chart);
+        }
+        .chart .wick { stroke-width: 2; }
+        .chart .bull { fill: var(--green); stroke: var(--green); }
+        .chart .bear { fill: var(--red); stroke: var(--red); }
+        .chart .wick.bull { stroke: var(--green); }
+        .chart .wick.bear { stroke: var(--red); }
+        .chart .level {
+            stroke: var(--amber);
+            stroke-width: 2;
+            stroke-dasharray: 6 4;
+        }
+        .chart .price-path {
+            fill: none;
+            stroke: var(--blue);
+            stroke-width: 2.5;
+        }
+        .chart .helper { fill: none; stroke: var(--muted); stroke-width: 1.5; stroke-dasharray: 4 3; }
+        .chart text { fill: var(--text); font-family: inherit; }
+        .chart .label { font-size: 12px; font-weight: 700; fill: var(--text); }
+        .chart .small { font-size: 11px; fill: var(--muted); }
+        .chart .level-label { font-size: 12px; font-weight: 800; fill: var(--amber); }
+        .chart .call-label { fill: var(--green); font-weight: 900; }
+        .chart .put-label { fill: var(--red); font-weight: 900; }
+        .chart .badge-bg { fill: var(--surface-2); }
+
+        /*
+         * Анимированные схемы (#entry-animations):
+         * SVG-группы с data-anim-step подсвечиваются по шагам; JS ставит is-step-N.
+         * Паттерн скопирован из platform/docs_need_release/video_analysis/.
+         */
+        .entry-anim-section {
+            margin: 36px 0 44px;
+            padding: 24px;
+            border: 1px solid var(--line);
+            border-radius: var(--radius);
+            background: linear-gradient(180deg, var(--surface-2) 0%, var(--surface) 100%);
+        }
+        .entry-anim-section > h3 { margin-top: 0; }
+        .entry-anim-grid {
+            display: grid;
+            grid-template-columns: repeat(2, minmax(0, 1fr));
+            gap: 16px;
+            margin-top: 20px;
+        }
+        .entry-anim {
+            display: flex;
+            flex-direction: column;
+            overflow: hidden;
+            border: 1px solid var(--line);
+            border-radius: 14px;
+            background: var(--surface);
+        }
+        .entry-anim.anim-span-2 { grid-column: 1 / -1; }
+        .entry-anim-head {
+            display: flex;
+            flex-wrap: wrap;
+            align-items: center;
+            justify-content: space-between;
+            gap: 8px;
+            padding: 12px 14px;
+            border-bottom: 1px solid var(--line);
+            background: var(--surface-2);
+        }
+        .entry-anim-head h4 { margin: 0; font-size: 0.98rem; }
+        .entry-anim-head .tag-scenario {
+            padding: 3px 9px;
+            border-radius: 999px;
+            background: var(--blue-soft);
+            color: var(--blue);
+            font-size: 0.78rem;
+            font-weight: 900;
+        }
+        .entry-anim-toolbar {
+            display: flex;
+            flex-wrap: wrap;
+            align-items: center;
+            gap: 8px;
+            padding: 10px 14px;
+            border-bottom: 1px solid var(--line);
+        }
+        .anim-btn {
+            padding: 7px 13px;
+            border: 1px solid var(--line);
+            border-radius: 999px;
+            background: var(--surface-2);
+            color: var(--text);
+            font: inherit;
+            font-size: 0.84rem;
+            font-weight: 800;
+            cursor: pointer;
+        }
+        .anim-btn:hover,
+        .anim-btn:focus-visible {
+            border-color: var(--blue);
+            color: var(--blue);
+            outline: none;
+        }
+        .anim-btn.primary {
+            border-color: var(--blue);
+            background: var(--blue-soft);
+            color: var(--blue);
+        }
+        .anim-caption {
+            flex: 1;
+            min-width: 120px;
+            font-size: 0.88rem;
+            font-weight: 750;
+            color: var(--text);
+        }
+        .anim-step-indicator {
+            color: var(--muted);
+            font-size: 0.82rem;
+            font-variant-numeric: tabular-nums;
+            font-weight: 800;
+        }
+        .entry-anim [data-anim-step] {
+            opacity: 0.18;
+            transition: opacity 0.5s ease, filter 0.5s ease;
+        }
+        .entry-anim [data-anim-step="base"] { opacity: 0.55; }
+        .entry-anim.is-step-1 [data-anim-step="1"],
+        .entry-anim.is-step-1 [data-anim-step="base"],
+        .entry-anim.is-step-2 [data-anim-step="1"],
+        .entry-anim.is-step-2 [data-anim-step="2"],
+        .entry-anim.is-step-2 [data-anim-step="base"],
+        .entry-anim.is-step-3 [data-anim-step="1"],
+        .entry-anim.is-step-3 [data-anim-step="2"],
+        .entry-anim.is-step-3 [data-anim-step="3"],
+        .entry-anim.is-step-3 [data-anim-step="base"],
+        .entry-anim.is-step-4 [data-anim-step="1"],
+        .entry-anim.is-step-4 [data-anim-step="2"],
+        .entry-anim.is-step-4 [data-anim-step="3"],
+        .entry-anim.is-step-4 [data-anim-step="4"],
+        .entry-anim.is-step-4 [data-anim-step="base"],
+        .entry-anim.is-step-5 [data-anim-step="1"],
+        .entry-anim.is-step-5 [data-anim-step="2"],
+        .entry-anim.is-step-5 [data-anim-step="3"],
+        .entry-anim.is-step-5 [data-anim-step="4"],
+        .entry-anim.is-step-5 [data-anim-step="5"],
+        .entry-anim.is-step-5 [data-anim-step="base"],
+        .entry-anim.is-static [data-anim-step] {
+            opacity: 1;
+        }
+        .entry-anim.is-step-1 [data-anim-step="1"],
+        .entry-anim.is-step-2 [data-anim-step="2"],
+        .entry-anim.is-step-3 [data-anim-step="3"],
+        .entry-anim.is-step-4 [data-anim-step="4"],
+        .entry-anim.is-step-5 [data-anim-step="5"] {
+            filter: drop-shadow(0 0 6px rgba(102, 169, 255, 0.45));
+        }
+        @keyframes entry-pulse {
+            0%, 100% { opacity: 1; }
+            50% { opacity: 0.45; }
+        }
+        @keyframes entry-bounce {
+            0%, 100% { transform: translateY(0); }
+            50% { transform: translateY(6px); }
+        }
+        .entry-anim.is-step-4 .anim-entry-arrow,
+        .entry-anim.is-step-5 .anim-entry-arrow {
+            animation: entry-pulse 0.9s ease-in-out infinite;
+        }
+        .entry-anim.is-step-4 .anim-entry-badge,
+        .entry-anim.is-step-5 .anim-entry-badge {
+            animation: entry-bounce 0.9s ease-in-out infinite;
+        }
+        .entry-anim .anim-entry-badge {
+            transform-box: fill-box;
+            transform-origin: center;
+        }
+        .entry-anim.is-idle .anim-caption { color: var(--muted); }
+        body:not([data-entry-anim-js]) .entry-anim [data-anim-step] { opacity: 1; }
+        body:not([data-entry-anim-js]) .entry-anim::after {
+            content: "⚠ Скрипт анимации не загрузился — обновите страницу (Ctrl+Shift+R) или проверьте rdnscalp_strategy_anim.js";
+            display: block;
+            margin: 10px 14px 14px;
+            padding: 10px 12px;
+            border-radius: 10px;
+            background: var(--amber-soft);
+            color: var(--text);
+            font-size: 0.84rem;
+            font-weight: 700;
+        }
+        @media (max-width: 820px) {
+            .entry-anim-grid { grid-template-columns: 1fr; }
+            .entry-anim.anim-span-2 { grid-column: auto; }
+        }
+        @media (prefers-reduced-motion: reduce) {
+            .entry-anim [data-anim-step] { transition: none; }
+            .entry-anim.is-step-4 .anim-entry-arrow,
+            .entry-anim.is-step-4 .anim-entry-badge,
+            .entry-anim.is-step-5 .anim-entry-arrow,
+            .entry-anim.is-step-5 .anim-entry-badge {
+                animation: none;
+            }
+        }
+
+    </style>
+</head>
+<body>
+<div class="page">
+    <header class="hero">
+        <p class="eyebrow">RdnScalp · разбор публичного курса · как в docs video_analysis platform</p>
+        <h1>Стратегии RdnScalp<br>для новичка — от А до Я</h1>
+        <p class="lede">
+            Крипто-скальпинг на <strong style="color:var(--text)">Binance / Bybit</strong>: стакан, лента и график.
+            Ниже — девять рабочих систем из ролика
+            <a href="https://www.youtube.com/watch?v=3BkfBZcEnHo" target="_blank" rel="noopener">«Все рабочие стратегии»</a>
+            плюс фильтры «монета в игре», фазы рынка и ловля ножей — простым языком, со схемами.
+        </p>
+        <div class="pills">
+            <span class="pill"><strong>Рынок</strong> · crypto futures</span>
+            <span class="pill"><strong>Стиль</strong> · скальп / короткий интрадей</span>
+            <span class="pill"><strong>Инструменты</strong> · график + стакан + лента</span>
+            <span class="pill"><strong>Индикаторы</strong> · нет</span>
+            <span class="pill"><strong>Фильтр</strong> · монета INP</span>
+            <span class="pill"><strong>Источник</strong> · @rdnscalp</span>
+        </div>
+    </header>
+
+    <nav class="toc" aria-label="Содержание">
+        <a href="#verdict">Суть</a>
+        <a href="#basics">База новичка</a>
+        <a href="#entry-animations">Анимации</a>
+        <a href="#systems">9 систем</a>
+        <a href="#knives">Ножи</a>
+        <a href="#phases">Фазы</a>
+        <a href="#checklist">Чеклист</a>
+        <a href="#dict">Словарь</a>
+        <a href="#sources">Источники</a>
+    </nav>
+
+    <!-- ========== СУТЬ ========== -->
+    <section id="verdict">
+        <h2>Суть одной формулой</h2>
+        <p class="section-lead">Восстановлено по публичным обучающим роликам канала, не по закрытому TG.</p>
+        <div class="card verdict">
+            <p>
+                <strong>Выбери монету в игре → определи фазу (пробои / заколы / пауза) → найди видимый уровень или плотность →
+                дождись подтверждения в стакане/ленте → войди по сценарию системы → фиксируй по целям или затуханию,
+                выходи при отмене сценария.</strong>
+            </p>
+            <p>
+                Автор не «угадывает направление дня». Он ищет локальную неэффективность: стопы за уровнем,
+                стенку в стакане, спуфера, слом коррекции — и забирает короткое движение объёмом.
+            </p>
+        </div>
+        <pre class="algo" style="margin-top:16px">1. Скринер / список → монета INP (объём, движение, внимание)
+2. График: видимые хаи/лаи, каскад, наклон, проторговка (не «сопли»)
+3. Стакан: плотность / спуф / ускорение ленты
+4. Выбери систему под картинку (пробой / закол / слом / ретест / …)
+5. Вход с подтверждением  →  стоп по отмене  →  фиксация по системе
+6. Если фаза «сломалась» — не долби ту же систему, переключись или стой</pre>
+        <div class="warn">
+            Это учебный разбор публичного контента для документации платформы.
+            Не финансовый совет. Скальпинг с плечом может обнулить депозит.
+        </div>
+    </section>
+
+    <!-- ========== БАЗА ========== -->
+    <section id="basics" class="prose">
+        <h2>С чего начать новичку</h2>
+        <p class="section-lead">Из курса ч.1–2: без этого девять систем превратятся в лотерею.</p>
+
+        <div class="grid-3">
+            <div class="card">
+                <h3>Что такое скальпинг здесь</h3>
+                <p>
+                    Торговля <strong>дисбалансами</strong> (рыночными неэффективностями) за секунды–минуты.
+                    Много сделок, малый холд. Важно не «направление BTC на месяц», а <em>почему</em> монета дёрнулась сейчас.
+                </p>
+            </div>
+            <div class="card">
+                <h3>Монета в игре (INP)</h3>
+                <p>
+                    Выделяется объёмом и движением: памп/дамп, деньги в стакане, паттерны «живут».
+                    Мёртвые монеты с 20–40M дневного объёма автор почти не торгует в «классике».
+                </p>
+            </div>
+            <div class="card">
+                <h3>Стакан = микроскоп</h3>
+                <p>
+                    Плотность, спуф, ускорение ленты объясняют <em>почему</em> пошла свеча.
+                    Без стакана вход «по зелёной свечке» автор сравнивает со слепой торговлей.
+                </p>
+            </div>
+        </div>
+
+        <h3>Уровень: что считать, что нет</h3>
+        <div class="grid-2" style="margin-top:12px">
+            <div class="card do">
+                <h3>Это уровень</h3>
+                <ul>
+                    <li>Виден сразу, когда открыл график</li>
+                    <li>Каскад хаев/лаев, проторговка</li>
+                    <li>Исторический хай / круглое число рядом</li>
+                    <li>Несколько касаний без «микросоплей»</li>
+                </ul>
+            </div>
+            <div class="card dont">
+                <h3>Это не уровень</h3>
+                <ul>
+                    <li>Каждая тень и «сопля»</li>
+                    <li>Надуманная линия под микроскопом</li>
+                    <li>Случайный пик без объёма/реакций</li>
+                    <li>«Наклонка» из хаотичного стекания</li>
+                </ul>
+            </div>
+        </div>
+
+        <div class="quote" style="margin-top:18px">
+            «Формации от вас не прячутся. Если начинаете искать под микроскопом — это уже лудка.»
+            — смысл из разбора наклонок, ролик 3BkfBZcEnHo
+        </div>
+    </section>
+
+
+    <!-- ========== АНИМАЦИИ (как sweep_raid в platform) ========== -->
+    <section id="entry-animations">
+        <div class="entry-anim-section">
+            <p class="eyebrow" style="margin-bottom: 8px">Визуально · шаг за шагом</p>
+            <h2 style="margin-top:0">Анимация систем RdnScalp</h2>
+            <p class="section-lead" style="margin-bottom:0">
+                Нажмите <strong>▶ Показать</strong> — элементы графика и стакана появляются по порядку,
+                как на живом экране автора. На последнем шаге пульсирует метка входа.
+                Тот же контроллер, что в <code>platform/.../sweep_raid_strategy_anim.js</code>.
+            </p>
+
+            <div class="entry-anim-grid">
+
+                <!-- 1. Пробой на импульс -->
+                <div class="entry-anim is-idle" data-anim-ms="2400" data-anim-steps='["1. Видимый каскад хаев + проторговка","2. Подход к крайнему образующему хаю","3. Вход чуть раньше уровня (не быть стопом)","4. Снос ликвидности — импульс 2–3 сек","5. Затухание → выход из позиции"]'>
+                    <div class="entry-anim-head">
+                        <h4>1 · Пробой на импульс</h4>
+                        <span class="tag-scenario">LONG ↑</span>
+                    </div>
+                    <div class="entry-anim-toolbar">
+                        <button type="button" class="anim-btn primary anim-play" aria-label="Анимация пробоя на импульс">▶ Показать</button>
+                        <button type="button" class="anim-btn anim-replay" aria-label="Сначала">↺</button>
+                        <span class="anim-caption">Нажмите ▶ Показать</span>
+                        <span class="anim-step-indicator">— / 5</span>
+                    </div>
+                    <svg class="chart" viewBox="0 0 520 280" role="img" aria-label="Анимация: пробой на импульс">
+                        <g data-anim-step="base">
+                            <line class="level" x1="200" y1="90" x2="500" y2="90"/>
+                            <text class="level-label" x="360" y="78">крайний хай</text>
+                        </g>
+                        <g data-anim-step="1">
+                            <line class="wick bull" x1="50" y1="140" x2="50" y2="200"/>
+                            <rect class="bull" x="38" y="155" width="24" height="30" rx="2"/>
+                            <line class="wick bear" x1="90" y1="120" x2="90" y2="185"/>
+                            <rect class="bear" x="78" y="140" width="24" height="32" rx="2"/>
+                            <line class="wick bull" x1="130" y1="100" x2="130" y2="170"/>
+                            <rect class="bull" x="118" y="125" width="24" height="35" rx="2"/>
+                            <text class="small" x="40" y="230">каскад + проторговка</text>
+                        </g>
+                        <g data-anim-step="2">
+                            <line class="wick bull" x1="190" y1="70" x2="190" y2="150"/>
+                            <rect class="bull" x="175" y="105" width="30" height="35" rx="2"/>
+                            <text class="small" x="160" y="170">подход</text>
+                        </g>
+                        <g data-anim-step="3">
+                            <circle cx="230" cy="100" r="8" fill="var(--green)"/>
+                            <text class="call-label" x="242" y="104" font-size="12">вход</text>
+                            <rect x="210" y="200" width="100" height="24" rx="12" fill="var(--amber-soft)" stroke="var(--amber)"/>
+                            <text class="label" x="222" y="217" font-size="11">чуть раньше</text>
+                        </g>
+                        <g data-anim-step="4">
+                            <line class="wick bull" x1="300" y1="30" x2="300" y2="120"/>
+                            <rect class="bull" x="280" y="50" width="40" height="60" rx="2"/>
+                            <path class="anim-entry-arrow" d="M360 90 L360 30 M346 46 L360 30 L374 46" fill="none" stroke="var(--green)" stroke-width="5" stroke-linecap="round"/>
+                            <rect class="anim-entry-badge" x="330" y="140" width="70" height="28" rx="14" fill="var(--green-soft)" stroke="var(--green)"/>
+                            <text class="call-label" x="344" y="159" font-size="13">LONG</text>
+                        </g>
+                        <g data-anim-step="5">
+                            <line class="wick bull" x1="420" y1="35" x2="420" y2="100"/>
+                            <rect class="bull" x="408" y="50" width="24" height="28" rx="2"/>
+                            <text class="small" x="390" y="120">затухание → выход</text>
+                        </g>
+                    </svg>
+                </div>
+
+                <!-- 2. Пробой на потянуть -->
+                <div class="entry-anim is-idle" data-anim-ms="2600" data-anim-steps='["1. Сильный/исторический хай или круглое число","2. Проторговка / треугольник у уровня","3. Пробой — вход чуть до образующего","4. Волна 1: фикс ~20–25%","5. Ретест/проторговка → волна 2 → закрыть остаток"]'>
+                    <div class="entry-anim-head">
+                        <h4>2 · Пробой «на потянуть»</h4>
+                        <span class="tag-scenario">2 волны</span>
+                    </div>
+                    <div class="entry-anim-toolbar">
+                        <button type="button" class="anim-btn primary anim-play">▶ Показать</button>
+                        <button type="button" class="anim-btn anim-replay">↺</button>
+                        <span class="anim-caption">Нажмите ▶ Показать</span>
+                        <span class="anim-step-indicator">— / 5</span>
+                    </div>
+                    <svg class="chart" viewBox="0 0 520 280" role="img" aria-label="Анимация: пробой на потянуть">
+                        <g data-anim-step="base">
+                            <line class="level" x1="40" y1="100" x2="500" y2="100"/>
+                            <text class="level-label" x="360" y="88">сильный хай / round</text>
+                        </g>
+                        <g data-anim-step="1">
+                            <text class="small" x="40" y="250">зона с ликвидностью / историей</text>
+                        </g>
+                        <g data-anim-step="2">
+                            <polyline class="helper" points="80,180 140,150 200,160 260,145 300,120"/>
+                            <text class="small" x="120" y="200">△ проторговка</text>
+                        </g>
+                        <g data-anim-step="3">
+                            <circle cx="310" cy="115" r="8" fill="var(--green)"/>
+                            <text class="call-label" x="322" y="119" font-size="12">вход</text>
+                            <line class="wick bull" x1="340" y1="55" x2="340" y2="130"/>
+                            <rect class="bull" x="325" y="75" width="30" height="40" rx="2"/>
+                        </g>
+                        <g data-anim-step="4">
+                            <text class="label" x="360" y="50" fill="var(--amber)">волна 1 · −25%</text>
+                            <rect x="350" y="200" width="90" height="24" rx="12" fill="var(--amber-soft)" stroke="var(--amber)"/>
+                            <text class="label" x="362" y="217" font-size="11">фикс части</text>
+                        </g>
+                        <g data-anim-step="5">
+                            <polyline class="price-path" points="340,90 380,110 420,100 460,45 500,50"/>
+                            <path class="anim-entry-arrow" d="M470 70 L470 20 M456 36 L470 20 L484 36" fill="none" stroke="var(--green)" stroke-width="4" stroke-linecap="round"/>
+                            <rect class="anim-entry-badge" x="400" y="140" width="90" height="28" rx="14" fill="var(--green-soft)" stroke="var(--green)"/>
+                            <text class="call-label" x="412" y="159" font-size="12">волна 2</text>
+                        </g>
+                    </svg>
+                </div>
+
+                <!-- 3. Закол -->
+                <div class="entry-anim is-idle" data-anim-ms="2500" data-anim-steps='["1. INP + тренд вверх, сверху каскад хаев","2. Лой проторговки снизу","3. Закол / снятие лоя — стопы срывают","4. Быстрый откуп + позитивное закрепление","5. Вход LONG, стоп за крайним лоем"]'>
+                    <div class="entry-anim-head">
+                        <h4>3 · Набор через закол</h4>
+                        <span class="tag-scenario">LONG ↑</span>
+                    </div>
+                    <div class="entry-anim-toolbar">
+                        <button type="button" class="anim-btn primary anim-play">▶ Показать</button>
+                        <button type="button" class="anim-btn anim-replay">↺</button>
+                        <span class="anim-caption">Нажмите ▶ Показать</span>
+                        <span class="anim-step-indicator">— / 5</span>
+                    </div>
+                    <svg class="chart" viewBox="0 0 520 280" role="img" aria-label="Анимация: закол">
+                        <g data-anim-step="base">
+                            <line x1="40" y1="50" x2="480" y2="50" stroke="var(--red)" stroke-width="1.5" stroke-dasharray="4 3"/>
+                            <text class="small" x="320" y="40" fill="var(--red)">хаи / ликвидность</text>
+                            <line class="level" x1="40" y1="170" x2="320" y2="170"/>
+                            <text class="level-label" x="40" y="188">лой проторговки</text>
+                        </g>
+                        <g data-anim-step="1">
+                            <polyline class="price-path" points="50,120 100,90 150,100 200,70 250,85"/>
+                            <text class="small" x="50" y="230">тренд INP</text>
+                        </g>
+                        <g data-anim-step="2">
+                            <line class="wick bear" x1="280" y1="100" x2="280" y2="175"/>
+                            <rect class="bear" x="268" y="130" width="24" height="35" rx="2"/>
+                        </g>
+                        <g data-anim-step="3">
+                            <line class="wick bear" x1="330" y1="130" x2="330" y2="230"/>
+                            <rect class="bear" x="318" y="160" width="24" height="40" rx="2"/>
+                            <text class="small" x="300" y="250">закол / снятие</text>
+                        </g>
+                        <g data-anim-step="4">
+                            <line class="wick bull" x1="380" y1="90" x2="380" y2="200"/>
+                            <rect class="bull" x="365" y="110" width="30" height="55" rx="2"/>
+                            <text class="small" x="350" y="80">откуп</text>
+                        </g>
+                        <g data-anim-step="5">
+                            <path class="anim-entry-arrow" d="M440 140 L440 60 M426 76 L440 60 L454 76" fill="none" stroke="var(--green)" stroke-width="5" stroke-linecap="round"/>
+                            <rect class="anim-entry-badge" x="410" y="200" width="70" height="28" rx="14" fill="var(--green-soft)" stroke="var(--green)"/>
+                            <text class="call-label" x="424" y="219" font-size="13">LONG</text>
+                        </g>
+                    </svg>
+                </div>
+
+                <!-- 4. Слом структуры -->
+                <div class="entry-anim is-idle" data-anim-ms="2500" data-anim-steps='["1. Импульс вверх, затем коррекция","2. Проторговка внутри коррекции","3. Слом крайнего хая коррекции = инициатива","4. Вход на сломе, стоп за инициативной свечой","5. Цель — противоположные хаи; у сопротивления фиксировать"]'>
+                    <div class="entry-anim-head">
+                        <h4>4 · Слом структуры</h4>
+                        <span class="tag-scenario">LONG ↑</span>
+                    </div>
+                    <div class="entry-anim-toolbar">
+                        <button type="button" class="anim-btn primary anim-play">▶ Показать</button>
+                        <button type="button" class="anim-btn anim-replay">↺</button>
+                        <span class="anim-caption">Нажмите ▶ Показать</span>
+                        <span class="anim-step-indicator">— / 5</span>
+                    </div>
+                    <svg class="chart" viewBox="0 0 520 280" role="img" aria-label="Анимация: слом структуры">
+                        <g data-anim-step="1">
+                            <polyline class="price-path" points="40,200 80,120 120,140 160,80"/>
+                            <text class="small" x="40" y="230">импульс</text>
+                            <polyline class="helper" points="160,80 200,130 240,150 280,160"/>
+                            <text class="small" x="200" y="180">коррекция</text>
+                        </g>
+                        <g data-anim-step="2">
+                            <rect x="250" y="130" width="80" height="50" rx="4" fill="none" stroke="var(--amber)" stroke-dasharray="4 3"/>
+                            <text class="small" x="255" y="120">проторговка</text>
+                        </g>
+                        <g data-anim-step="base">
+                            <line class="level" x1="250" y1="130" x2="500" y2="130"/>
+                            <text class="level-label" x="400" y="118">хай слома</text>
+                        </g>
+                        <g data-anim-step="3">
+                            <line class="wick bull" x1="360" y1="70" x2="360" y2="160"/>
+                            <rect class="bull" x="345" y="90" width="30" height="50" rx="2"/>
+                            <text class="small" x="340" y="60">инициатива</text>
+                        </g>
+                        <g data-anim-step="4">
+                            <circle cx="360" cy="95" r="7" fill="var(--green)"/>
+                            <path class="anim-entry-arrow" d="M400 110 L400 40 M386 56 L400 40 L414 56" fill="none" stroke="var(--green)" stroke-width="4" stroke-linecap="round"/>
+                            <rect class="anim-entry-badge" x="370" y="200" width="70" height="28" rx="14" fill="var(--green-soft)" stroke="var(--green)"/>
+                            <text class="call-label" x="384" y="219" font-size="13">LONG</text>
+                        </g>
+                        <g data-anim-step="5">
+                            <polyline class="price-path" points="360,100 420,60 480,40"/>
+                            <text class="small" x="430" y="70">→ хаи сверху</text>
+                        </g>
+                    </svg>
+                </div>
+
+                <!-- 5. Ретест -->
+                <div class="entry-anim is-idle" data-anim-ms="2500" data-anim-steps='["1. Сильный вылет с зоны (инициатива, не новость)","2. Зона становится зеркалкой","3. Цена возвращается к зоне","4. Отскок / удержание — вход","5. Цель — противоположный локальный хай"]'>
+                    <div class="entry-anim-head">
+                        <h4>5 · Ретест инициативы</h4>
+                        <span class="tag-scenario">LONG ↑</span>
+                    </div>
+                    <div class="entry-anim-toolbar">
+                        <button type="button" class="anim-btn primary anim-play">▶ Показать</button>
+                        <button type="button" class="anim-btn anim-replay">↺</button>
+                        <span class="anim-caption">Нажмите ▶ Показать</span>
+                        <span class="anim-step-indicator">— / 5</span>
+                    </div>
+                    <svg class="chart" viewBox="0 0 520 280" role="img" aria-label="Анимация: ретест">
+                        <g data-anim-step="base">
+                            <line class="level" x1="160" y1="160" x2="480" y2="160"/>
+                            <text class="level-label" x="300" y="150">зона инициативы</text>
+                        </g>
+                        <g data-anim-step="1">
+                            <polyline class="price-path" points="40,180 100,170 160,160 220,50"/>
+                            <text class="small" x="180" y="40">сильный вылет</text>
+                        </g>
+                        <g data-anim-step="2">
+                            <rect x="150" y="150" width="60" height="20" rx="4" fill="var(--amber-soft)" stroke="var(--amber)"/>
+                            <text class="label" x="158" y="165" font-size="11">зеркалка</text>
+                        </g>
+                        <g data-anim-step="3">
+                            <polyline class="helper" points="220,50 280,80 340,155"/>
+                            <circle cx="340" cy="155" r="7" fill="var(--blue)"/>
+                            <text class="small" x="350" y="175">возврат</text>
+                        </g>
+                        <g data-anim-step="4">
+                            <path class="anim-entry-arrow" d="M380 150 L380 80 M366 96 L380 80 L394 96" fill="none" stroke="var(--green)" stroke-width="5" stroke-linecap="round"/>
+                            <rect class="anim-entry-badge" x="350" y="200" width="70" height="28" rx="14" fill="var(--green-soft)" stroke="var(--green)"/>
+                            <text class="call-label" x="364" y="219" font-size="13">LONG</text>
+                        </g>
+                        <g data-anim-step="5">
+                            <polyline class="price-path" points="340,155 400,100 460,60"/>
+                            <line class="level" x1="420" y1="55" x2="500" y2="55" stroke="var(--muted)"/>
+                            <text class="small" x="430" y="45">цель · хай</text>
+                        </g>
+                    </svg>
+                </div>
+
+                <!-- 6. Плотность -->
+                <div class="entry-anim is-idle" data-anim-ms="2500" data-anim-steps='["1. В стакане стенка ≫ обычных котировок","2. Цена подходит к плотности","3. Вход с дисконтом (не впритык к завалу)","4. Отскок — плотность держит","5. Если агрессивно разъедают — выйти, не ждать стопа"]'>
+                    <div class="entry-anim-head">
+                        <h4>6 · Отскок от плотности</h4>
+                        <span class="tag-scenario">стакан</span>
+                    </div>
+                    <div class="entry-anim-toolbar">
+                        <button type="button" class="anim-btn primary anim-play">▶ Показать</button>
+                        <button type="button" class="anim-btn anim-replay">↺</button>
+                        <span class="anim-caption">Нажмите ▶ Показать</span>
+                        <span class="anim-step-indicator">— / 5</span>
+                    </div>
+                    <svg class="chart" viewBox="0 0 520 280" role="img" aria-label="Анимация: отскок от плотности">
+                        <g data-anim-step="base">
+                            <!-- стакан справа -->
+                            <rect x="380" y="40" width="120" height="200" rx="8" fill="var(--surface-2)" stroke="var(--line)"/>
+                            <text class="small" x="400" y="60">стакан $</text>
+                        </g>
+                        <g data-anim-step="1">
+                            <rect x="390" y="100" width="100" height="28" rx="4" fill="var(--red-soft)" stroke="var(--red)"/>
+                            <text class="label" x="400" y="119" font-size="11">1.0M ASK</text>
+                            <rect x="400" y="140" width="40" height="10" rx="2" fill="var(--muted)" opacity="0.4"/>
+                            <rect x="400" y="155" width="28" height="10" rx="2" fill="var(--muted)" opacity="0.35"/>
+                            <text class="small" x="390" y="190">стенка ≫ котировок</text>
+                        </g>
+                        <g data-anim-step="2">
+                            <polyline class="price-path" points="40,200 100,180 160,150 220,120 280,105"/>
+                            <text class="small" x="40" y="230">подход к стенке</text>
+                        </g>
+                        <g data-anim-step="3">
+                            <circle cx="260" cy="115" r="8" fill="var(--green)"/>
+                            <text class="call-label" x="160" y="100" font-size="12">вход · дисконт</text>
+                        </g>
+                        <g data-anim-step="4">
+                            <polyline class="price-path" points="280,105 300,140 340,170"/>
+                            <path class="anim-entry-arrow" d="M300 150 L300 210 M286 194 L300 210 L314 194" fill="none" stroke="var(--green)" stroke-width="4" stroke-linecap="round"/>
+                            <rect class="anim-entry-badge" x="200" y="220" width="90" height="28" rx="14" fill="var(--green-soft)" stroke="var(--green)"/>
+                            <text class="call-label" x="214" y="239" font-size="12">отскок</text>
+                        </g>
+                        <g data-anim-step="5">
+                            <rect x="390" y="100" width="50" height="28" rx="4" fill="var(--amber-soft)" stroke="var(--amber)"/>
+                            <text class="label" x="398" y="119" font-size="10">таяет?</text>
+                            <text class="small" x="390" y="250">разъедают → выход</text>
+                        </g>
+                    </svg>
+                </div>
+
+                <!-- 7. Спуфер -->
+                <div class="entry-anim is-idle" data-anim-ms="2600" data-anim-steps='["1. Плотности появляются под спредом","2. НЕ входим сразу — ждём подтверждение толчка","3. Цикл: перестановка → цена едет","4. Вход вместе со спуфом","5. Спуф гаснет / разъедают → выход (иногда разворот)"]'>
+                    <div class="entry-anim-head">
+                        <h4>7 · Спуфер / алгоритм</h4>
+                        <span class="tag-scenario">стакан</span>
+                    </div>
+                    <div class="entry-anim-toolbar">
+                        <button type="button" class="anim-btn primary anim-play">▶ Показать</button>
+                        <button type="button" class="anim-btn anim-replay">↺</button>
+                        <span class="anim-caption">Нажмите ▶ Показать</span>
+                        <span class="anim-step-indicator">— / 5</span>
+                    </div>
+                    <svg class="chart" viewBox="0 0 520 280" role="img" aria-label="Анимация: спуфер">
+                        <g data-anim-step="1">
+                            <rect x="60" y="160" width="70" height="22" rx="4" fill="var(--green-soft)" stroke="var(--green)"/>
+                            <text class="label" x="70" y="176" font-size="11">BID 400k</text>
+                            <text class="small" x="60" y="210">появились</text>
+                        </g>
+                        <g data-anim-step="2">
+                            <rect x="160" y="40" width="120" height="28" rx="14" fill="var(--amber-soft)" stroke="var(--amber)"/>
+                            <text class="label" x="175" y="59" font-size="12">ЖДАТЬ подтверждение</text>
+                        </g>
+                        <g data-anim-step="3">
+                            <rect x="180" y="140" width="70" height="22" rx="4" fill="var(--green-soft)" stroke="var(--green)"/>
+                            <text class="label" x="190" y="156" font-size="11">→ 280k</text>
+                            <polyline class="price-path" points="100,180 160,150 220,120 280,90"/>
+                            <text class="small" x="200" y="200">толкают</text>
+                        </g>
+                        <g data-anim-step="4">
+                            <circle cx="240" cy="110" r="8" fill="var(--green)"/>
+                            <path class="anim-entry-arrow" d="M300 100 L300 40 M286 56 L300 40 L314 56" fill="none" stroke="var(--green)" stroke-width="4" stroke-linecap="round"/>
+                            <rect class="anim-entry-badge" x="270" y="200" width="70" height="28" rx="14" fill="var(--green-soft)" stroke="var(--green)"/>
+                            <text class="call-label" x="284" y="219" font-size="13">LONG</text>
+                        </g>
+                        <g data-anim-step="5">
+                            <rect x="380" y="80" width="100" height="28" rx="14" fill="var(--red-soft)" stroke="var(--red)"/>
+                            <text class="label" x="395" y="99" font-size="11">спуф гаснет</text>
+                            <text class="small" x="380" y="130">→ выход / разворот</text>
+                        </g>
+                    </svg>
+                </div>
+
+                <!-- 8. Наклонка -->
+                <div class="entry-anim is-idle" data-anim-ms="2500" data-anim-steps='["1. Касание 1 и 2 — рисуем наклонную","2. Касание 3 / поджатие-проторговка","3. Пробой наклонки по тренду","4. Вход, стоп за инициативной свечой","5. Цель — образующий хай наклонки"]'>
+                    <div class="entry-anim-head">
+                        <h4>8 · Наклонка</h4>
+                        <span class="tag-scenario">LONG ↑</span>
+                    </div>
+                    <div class="entry-anim-toolbar">
+                        <button type="button" class="anim-btn primary anim-play">▶ Показать</button>
+                        <button type="button" class="anim-btn anim-replay">↺</button>
+                        <span class="anim-caption">Нажмите ▶ Показать</span>
+                        <span class="anim-step-indicator">— / 5</span>
+                    </div>
+                    <svg class="chart" viewBox="0 0 520 280" role="img" aria-label="Анимация: наклонка">
+                        <g data-anim-step="base">
+                            <line class="level" x1="40" y1="220" x2="420" y2="60"/>
+                        </g>
+                        <g data-anim-step="1">
+                            <circle cx="80" cy="200" r="6" fill="var(--blue)"/>
+                            <circle cx="180" cy="150" r="6" fill="var(--blue)"/>
+                            <text class="small" x="60" y="240">касание 1 · 2</text>
+                        </g>
+                        <g data-anim-step="2">
+                            <circle cx="280" cy="100" r="6" fill="var(--blue)"/>
+                            <rect x="250" y="105" width="70" height="40" rx="4" fill="none" stroke="var(--amber)" stroke-dasharray="4 3"/>
+                            <text class="small" x="250" y="160">поджатие</text>
+                        </g>
+                        <g data-anim-step="3">
+                            <line class="wick bull" x1="340" y1="40" x2="340" y2="110"/>
+                            <rect class="bull" x="325" y="55" width="30" height="40" rx="2"/>
+                        </g>
+                        <g data-anim-step="4">
+                            <path class="anim-entry-arrow" d="M380 70 L380 20 M366 36 L380 20 L394 36" fill="none" stroke="var(--green)" stroke-width="5" stroke-linecap="round"/>
+                            <rect class="anim-entry-badge" x="350" y="180" width="70" height="28" rx="14" fill="var(--green-soft)" stroke="var(--green)"/>
+                            <text class="call-label" x="364" y="199" font-size="13">LONG</text>
+                        </g>
+                        <g data-anim-step="5">
+                            <circle cx="60" cy="210" r="5" fill="var(--amber)"/>
+                            <text class="small" x="70" y="215">образующий → цель</text>
+                            <polyline class="price-path" points="340,60 400,40 460,35"/>
+                        </g>
+                    </svg>
+                </div>
+
+                <!-- 9. Сбор волатильности — span 2 -->
+                <div class="entry-anim is-idle anim-span-2" data-anim-ms="2300" data-anim-steps='["1. Монета в сильном пампе/дампе — повышенная вала","2. Переключаемся на 5с–15с","3. Микро-пробой / ретест / наклон — тот же паттерн","4. Меньший объём, быстрый вход","5. Много коротких сделок — берём количеством"]'>
+                    <div class="entry-anim-head">
+                        <h4>9 · Сбор волатильности</h4>
+                        <span class="tag-scenario">5с–15с · много сделок</span>
+                    </div>
+                    <div class="entry-anim-toolbar">
+                        <button type="button" class="anim-btn primary anim-play">▶ Показать</button>
+                        <button type="button" class="anim-btn anim-replay">↺</button>
+                        <span class="anim-caption">Нажмите ▶ Показать</span>
+                        <span class="anim-step-indicator">— / 5</span>
+                    </div>
+                    <svg class="chart" viewBox="0 0 640 260" role="img" aria-label="Анимация: сбор волатильности">
+                        <g data-anim-step="1">
+                            <polyline class="price-path" points="20,200 60,160 100,180 140,100 180,120 220,40 260,70"/>
+                            <text class="small" x="20" y="240">памп · высокая вала</text>
+                        </g>
+                        <g data-anim-step="2">
+                            <rect x="280" y="30" width="80" height="24" rx="12" fill="var(--blue-soft)" stroke="var(--blue)"/>
+                            <text class="label" x="295" y="47" font-size="11">ТФ 5с</text>
+                        </g>
+                        <g data-anim-step="3">
+                            <line class="level" x1="300" y1="100" x2="500" y2="100"/>
+                            <line class="wick bull" x1="360" y1="70" x2="360" y2="140"/>
+                            <rect class="bull" x="348" y="90" width="24" height="35" rx="2"/>
+                            <text class="small" x="320" y="160">микро-пробой</text>
+                        </g>
+                        <g data-anim-step="4">
+                            <circle cx="360" cy="95" r="7" fill="var(--green)"/>
+                            <path class="anim-entry-arrow" d="M420 90 L420 40 M406 56 L420 40 L434 56" fill="none" stroke="var(--green)" stroke-width="4" stroke-linecap="round"/>
+                            <rect class="anim-entry-badge" x="390" y="180" width="70" height="28" rx="14" fill="var(--green-soft)" stroke="var(--green)"/>
+                            <text class="call-label" x="404" y="199" font-size="12">скальп</text>
+                        </g>
+                        <g data-anim-step="5">
+                            <text class="label" x="500" y="80">+3</text>
+                            <text class="label" x="540" y="110">+2</text>
+                            <text class="label" x="500" y="140">+4</text>
+                            <text class="small" x="490" y="180">серия микро-сделок</text>
+                        </g>
+                    </svg>
+                </div>
+
+                <!-- 10. Нож -->
+                <div class="entry-anim is-idle anim-span-2" data-anim-ms="2600" data-anim-steps='["1. Кандидат из 24h movers — сильный памп/дамп","2. Длинная свеча «нож» пролетает уровни","3. В стакане ищем точку остановки (не догоняем вслепую)","4. Вход в контртренд от точки разворота","5. Жёсткий риск: быстрый тейк / стоп — высокий риск"]'>
+                    <div class="entry-anim-head">
+                        <h4>10 · Ловля ножа</h4>
+                        <span class="tag-scenario">высокий риск</span>
+                    </div>
+                    <div class="entry-anim-toolbar">
+                        <button type="button" class="anim-btn primary anim-play">▶ Показать</button>
+                        <button type="button" class="anim-btn anim-replay">↺</button>
+                        <span class="anim-caption">Нажмите ▶ Показать</span>
+                        <span class="anim-step-indicator">— / 5</span>
+                    </div>
+                    <svg class="chart" viewBox="0 0 640 260" role="img" aria-label="Анимация: ловля ножа">
+                        <g data-anim-step="1">
+                            <rect x="20" y="30" width="140" height="28" rx="14" fill="var(--blue-soft)" stroke="var(--blue)"/>
+                            <text class="label" x="35" y="49" font-size="11">24h movers · INP</text>
+                        </g>
+                        <g data-anim-step="2">
+                            <line class="wick bear" x1="200" y1="30" x2="200" y2="200"/>
+                            <rect class="bear" x="180" y="40" width="40" height="140" rx="2"/>
+                            <text class="small" x="160" y="230">нож ↓</text>
+                        </g>
+                        <g data-anim-step="3">
+                            <rect x="280" y="170" width="100" height="40" rx="6" fill="var(--green-soft)" stroke="var(--green)"/>
+                            <text class="label" x="290" y="195" font-size="11">стенка BID</text>
+                            <text class="small" x="280" y="230">точка в стакане</text>
+                        </g>
+                        <g data-anim-step="4">
+                            <circle cx="330" cy="180" r="8" fill="var(--green)"/>
+                            <path class="anim-entry-arrow" d="M400 170 L400 90 M386 106 L400 90 L414 106" fill="none" stroke="var(--green)" stroke-width="5" stroke-linecap="round"/>
+                            <rect class="anim-entry-badge" x="370" y="200" width="70" height="28" rx="14" fill="var(--green-soft)" stroke="var(--green)"/>
+                            <text class="call-label" x="384" y="219" font-size="13">LONG</text>
+                        </g>
+                        <g data-anim-step="5">
+                            <polyline class="price-path" points="200,180 280,175 360,140 450,80 520,70"/>
+                            <rect x="500" y="30" width="120" height="28" rx="14" fill="var(--amber-soft)" stroke="var(--amber)"/>
+                            <text class="label" x="515" y="49" font-size="11">риск высокий</text>
+                        </g>
+                    </svg>
+                </div>
+
+            </div>
+        </div>
+    </section>
+
+
+    <!-- ========== 9 СИСТЕМ ========== -->
+    <section id="systems" class="prose">
+        <h2>Девять рабочих систем</h2>
+        <p class="section-lead">
+            Каркас из
+            <a href="https://www.youtube.com/watch?v=3BkfBZcEnHo" target="_blank" rel="noopener">3BkfBZcEnHo</a>
+            (~80 мин). У каждой: идея → шаги → стоп/цель → типичная ошибка.
+        </p>
+
+        <!-- 1 -->
+        <article class="sys" id="sys-pull">
+            <h3><span class="tag">1</span> Пробой «на потянуть»</h3>
+            <div class="meta-row">
+                <span class="pill"><strong>Где</strong> · сильные/исторические зоны, тяжеловесы</span>
+                <span class="pill"><strong>Холд</strong> · минуты–дольше скальпа</span>
+            </div>
+            <p>
+                Берём не «микропук», а развитие после пробоя жирного хая/лая (пример автора: круглая «сотка» BTC,
+                исторические зоны ETH). Вход чуть до крайнего образующего уровня.
+            </p>
+            <div class="diagram-wrap">
+                <svg viewBox="0 0 640 220" role="img" aria-labelledby="d1-t d1-d">
+                    <title id="d1-t">Пробой на потянуть</title>
+                    <desc id="d1-d">Уровень, проторговка-треугольник, две волны фиксации.</desc>
+                    <rect width="640" height="220" fill="#0d1822"/>
+                    <line x1="40" y1="70" x2="600" y2="70" stroke="#e0b35a" stroke-width="2" stroke-dasharray="6 4"/>
+                    <text x="480" y="58" fill="#e0b35a" font-size="12">сильный хай / круглое</text>
+                    <polyline fill="none" stroke="#6ba8e8" stroke-width="2.5"
+                        points="50,160 120,150 180,130 230,120 280,125 320,90 360,95 400,55 460,60 520,35 580,40"/>
+                    <circle cx="318" cy="92" r="7" fill="#3dba86"/>
+                    <text x="328" y="110" fill="#3dba86" font-size="12">вход</text>
+                    <text x="400" y="48" fill="#9aafc0" font-size="11">волна 1</text>
+                    <text x="520" y="28" fill="#9aafc0" font-size="11">волна 2</text>
+                    <text x="200" y="145" fill="#9aafc0" font-size="11">проторговка / △</text>
+                </svg>
+                <p class="diagram-cap">После пробоя часто: импульс → ретест/проторговка → вторая волна. Фикс частями.</p>
+            </div>
+            <div class="steps">
+                <div class="step"><div><h3>Найти зону</h3><p>Жирный хай/лай, круглые числа, много дней уровню, капитализированная монета.</p></div></div>
+                <div class="step"><div><h3>Войти до сноса</h3><p>Чуть раньше крайнего образующего уровня; не быть последним стопом в стакане.</p></div></div>
+                <div class="step"><div><h3>Фиксировать волнами</h3><p>~20–25% на 1-й волне; остаток — после ретеста/2-й волны. Хвост 20% — опционально.</p></div></div>
+            </div>
+            <p class="note"><strong>Отмена:</strong> сильный откат без развития → выход около безубытка, не «молиться».</p>
+        </article>
+
+        <!-- 2 -->
+        <article class="sys" id="sys-zakol">
+            <h3><span class="tag">2</span> Набор через заколы</h3>
+            <div class="meta-row">
+                <span class="pill"><strong>Где</strong> · INP + тренд + проторговка</span>
+                <span class="pill"><strong>Идея</strong> · снять лой → откуп → лонг</span>
+            </div>
+            <p>
+                Сверху ликвидность (хаи), снизу локальный лой. Цена <strong>закалывает</strong> лой (или снимает стопы)
+                и сразу откупается — сила лонгиста. Вход после <strong>позитивного закрепления</strong> за зоной, не «в первую тень».
+            </p>
+            <div class="diagram-wrap">
+                <svg viewBox="0 0 640 220" role="img" aria-labelledby="d2-t">
+                    <title id="d2-t">Закол и набор</title>
+                    <rect width="640" height="220" fill="#0d1822"/>
+                    <line x1="80" y1="50" x2="560" y2="50" stroke="#e87980" stroke-width="1.5" stroke-dasharray="4 3"/>
+                    <text x="400" y="40" fill="#e87980" font-size="12">хаи / ликвидность сверху</text>
+                    <line x1="80" y1="150" x2="400" y2="150" stroke="#e0b35a" stroke-width="2"/>
+                    <text x="80" y="170" fill="#e0b35a" font-size="12">лой проторговки</text>
+                    <polyline fill="none" stroke="#6ba8e8" stroke-width="2.5"
+                        points="100,90 180,70 260,85 320,100 360,175 400,140 460,80 540,45"/>
+                    <circle cx="400" cy="140" r="7" fill="#3dba86"/>
+                    <text x="412" y="136" fill="#3dba86" font-size="12">вход после откупа</text>
+                    <text x="340" y="200" fill="#9aafc0" font-size="11">закол / снятие</text>
+                </svg>
+                <p class="diagram-cap">Надёжнее, когда ликвидность снизу реально сняли (палка), а не только «чуть кольнули».</p>
+            </div>
+            <p><strong>Стоп:</strong> за крайним лоем закола. <strong>Цель:</strong> противоположная сторона проторговки / верхние хаи.</p>
+        </article>
+
+        <!-- 3 -->
+        <article class="sys" id="sys-break">
+            <h3><span class="tag">3</span> Набор через слом структуры</h3>
+            <div class="meta-row">
+                <span class="pill"><strong>Где</strong> · коррекция после тренда → проторговка</span>
+            </div>
+            <p>
+                После роста — коррекционная «лесенка» вниз/вбок, потом проторговка.
+                <strong>Слом</strong> крайнего хая этой коррекции = инициатива участника (часто со спуфом/плотностями в поддержку).
+            </p>
+            <div class="steps">
+                <div class="step"><div><h3>Коррекция</h3><p>Структурное откатное движение после импульса/формации.</p></div></div>
+                <div class="step"><div><h3>Проторговка</h3><p>Может быть чёткой или «невзрачной», но видно сжатие.</p></div></div>
+                <div class="step"><div><h3>Слом + инициатива</h3><p>Вход на пересечении хая слома / отложкой. Стоп — за инициативной свечой.</p></div></div>
+                <div class="step"><div><h3>Цель</h3><p>До противоположных хаев. У зоны сопротивления — фиксировать основное; жадность часто отдаёт профит вкатом.</p></div></div>
+            </div>
+        </article>
+
+        <!-- 4 -->
+        <article class="sys" id="sys-retest">
+            <h3><span class="tag">4</span> Ретест сильной инициативы</h3>
+            <p>
+                Зона, с которой цена <strong>сильно вылетела</strong> (срыв стопов / участник), становится зеркалкой.
+                На возврате — отскок. Берут только <strong>сильные</strong> зоны (дни–месяцы уровню, жирный импульс), не каждый микро-пик.
+            </p>
+            <div class="diagram-wrap">
+                <svg viewBox="0 0 640 200" role="img" aria-labelledby="d4-t">
+                    <title id="d4-t">Ретест</title>
+                    <rect width="640" height="200" fill="#0d1822"/>
+                    <line x1="200" y1="120" x2="520" y2="120" stroke="#e0b35a" stroke-width="2"/>
+                    <text x="360" y="112" fill="#e0b35a" font-size="12">зона инициативы → зеркалка</text>
+                    <polyline fill="none" stroke="#6ba8e8" stroke-width="2.5"
+                        points="60,140 160,130 220,40 300,50 380,115 460,70 560,45"/>
+                    <circle cx="380" cy="115" r="7" fill="#3dba86"/>
+                    <text x="390" y="140" fill="#3dba86" font-size="12">вход на ретесте</text>
+                    <text x="200" y="35" fill="#9aafc0" font-size="11">сильный вылет</text>
+                </svg>
+            </div>
+            <p class="note"><strong>Выход при отмене:</strong> сильное давление <em>сквозь</em> зону ретеста (не мелкий закол круглого).</p>
+        </article>
+
+        <!-- 5 -->
+        <article class="sys" id="sys-spoof">
+            <h3><span class="tag">5</span> Спуферы / алгоритм / uptick</h3>
+            <p>
+                Плотности <strong>переставляются под спред</strong> и толкают цену (алгоритм по времени или участник).
+                Вход <strong>после подтверждения</strong> толчка, не в момент появления заявки.
+                Выход — когда спуф гаснет / его разъедают; иногда ловят обратку.
+            </p>
+            <div class="card dont" style="margin-top:12px">
+                <h3>Типичная ошибка</h3>
+                <p>Увидел крупную заявку — сразу встал. Без цикличности и реакции это часто манипуляция/моргание.</p>
+            </div>
+        </article>
+
+        <!-- 6 -->
+        <article class="sys" id="sys-density">
+            <h3><span class="tag">6</span> Отскок от плотности (и завал)</h3>
+            <p>
+                Плотность = стенка в стакане, заметно больше обычных котировок (пример автора: миллион $ при котировках по 30–40k).
+                <strong>Завал</strong> — лестница плотностей; к нему часто не пускают впритык → вход с <strong>дисконтом</strong> (~0.5–1.5%).
+            </p>
+            <div class="grid-2" style="margin-top:12px">
+                <div class="card">
+                    <h4>Признаки «живой» плотности</h4>
+                    <ul>
+                        <li>Сильно выделяется на фоне стакана</li>
+                        <li>Не снимается при подходе</li>
+                        <li>Даёт реакцию при касании</li>
+                        <li>Участник мог уже проявляться ранее</li>
+                    </ul>
+                </div>
+                <div class="card">
+                    <h4>Управление</h4>
+                    <ul>
+                        <li>Стоп — за плотностью</li>
+                        <li>Фикс по ходу / до следующего уровня</li>
+                        <li>Если агрессивно разъедают — выйти, не ждать стопа</li>
+                    </ul>
+                </div>
+            </div>
+        </article>
+
+        <!-- 7 -->
+        <article class="sys" id="sys-impulse">
+            <h3><span class="tag">7</span> Пробой на импульс</h3>
+            <div class="meta-row">
+                <span class="pill"><strong>Любимая «стартовая»</strong> · система автора</span>
+                <span class="pill"><strong>Холд</strong> · 2–3 секунды типично</span>
+            </div>
+            <p>
+                Видимые локальные хаи/лаи или каскад + проторговка → снос стопов за уровнем.
+                Монеты с объёмом порядка сотен миллионов $. Вход чуть раньше крайнего уровня;
+                цель — забрать импульс и выйти на <strong>затухании</strong>. Не пошло сразу — выход.
+            </p>
+            <div class="diagram-wrap">
+                <svg viewBox="0 0 640 200" role="img" aria-labelledby="d7-t">
+                    <title id="d7-t">Пробой на импульс</title>
+                    <rect width="640" height="200" fill="#0d1822"/>
+                    <line x1="280" y1="80" x2="560" y2="80" stroke="#e0b35a" stroke-width="2"/>
+                    <text x="400" y="70" fill="#e0b35a" font-size="12">крайний образующий хай</text>
+                    <polyline fill="none" stroke="#6ba8e8" stroke-width="2.5"
+                        points="60,140 140,120 200,130 260,100 300,105 340,85 400,40 480,45 560,55"/>
+                    <circle cx="320" cy="95" r="7" fill="#3dba86"/>
+                    <text x="200" y="90" fill="#3dba86" font-size="12">вход чуть раньше</text>
+                    <text x="420" y="35" fill="#9aafc0" font-size="11">импульс → выход на затухании</text>
+                </svg>
+                <p class="diagram-cap">Не входить «в последний тик уровня» — рискуете открыться уже в проскальзывании как стоп толпы.</p>
+            </div>
+        </article>
+
+        <!-- 8 -->
+        <article class="sys" id="sys-slope">
+            <h3><span class="tag">8</span> Наклонки</h3>
+            <p>
+                Каскад касаний под углом + поджатие/проторговка. По сути те же стопы, что у горизонтального каскада,
+                но «по диагонали». Торговать <strong>по тренду</strong>. Цель — образующий хай/лой, от которого чертили линию.
+            </p>
+            <div class="diagram-wrap">
+                <svg viewBox="0 0 640 200" role="img" aria-labelledby="d8-t">
+                    <title id="d8-t">Наклонка</title>
+                    <rect width="640" height="200" fill="#0d1822"/>
+                    <line x1="80" y1="160" x2="520" y2="60" stroke="#e0b35a" stroke-width="2"/>
+                    <circle cx="120" cy="148" r="5" fill="#6ba8e8"/>
+                    <circle cx="260" cy="110" r="5" fill="#6ba8e8"/>
+                    <circle cx="400" cy="78" r="5" fill="#6ba8e8"/>
+                    <polyline fill="none" stroke="#6ba8e8" stroke-width="2"
+                        points="100,150 180,130 250,115 320,100 380,85 420,70 500,35 580,40"/>
+                    <circle cx="430" cy="68" r="7" fill="#3dba86"/>
+                    <text x="440" y="90" fill="#3dba86" font-size="12">вход на пробое наклонки</text>
+                    <text x="80" y="40" fill="#9aafc0" font-size="12">касание 1 · 2 · 3 + поджатие</text>
+                </svg>
+            </div>
+            <p class="note">
+                Шорт лонговой наклонки — только при явном послаблении участника (заколы вместо чистых продолжений).
+                Иначе «против тренда» часто выносит.
+            </p>
+        </article>
+
+        <!-- 9 -->
+        <article class="sys" id="sys-vola">
+            <h3><span class="tag">9</span> Сбор волатильности</h3>
+            <p>
+                Монета в сильном пампе/дампе. На <strong>5с–15с</strong> те же паттерны: пробой, ретест, наклон, слом, плотности.
+                Меньший объём позиции, больше сделок, быстрые выходы. Суть — количество, не «высидеть 10%».
+            </p>
+            <div class="card" style="margin-top:12px">
+                <h4>Практика автора</h4>
+                <p>
+                    Найти разогнанную монету → смотреть, что на ней работает сегодня → лутать микро-сетапы.
+                    Новости по BTC на такую монету часто вторичны: она «самостоятельна», пока не прилетел совсем глобальный шок.
+                </p>
+            </div>
+        </article>
+    </section>
+
+    <!-- ========== НОЖИ ========== -->
+    <section id="knives" class="prose">
+        <h2>Ловля ножей (отдельный курс)</h2>
+        <p class="section-lead">
+            Ролик
+            <a href="https://www.youtube.com/watch?v=N2XEVhHVh5U" target="_blank" rel="noopener">N2XEVhHVh5U</a>
+            — контртренд после сильного пампа/дампа. Высокий риск.
+        </p>
+        <div class="grid-2">
+            <div class="card">
+                <h3>Идея</h3>
+                <p>
+                    Длинная свеча «пролетает» уровни → в стакане ищется точка остановки/разворота →
+                    забирается откат. Нужен пул кандидатов (24h movers), а не одна монета «наугад».
+                </p>
+            </div>
+            <div class="card dont">
+                <h3>Почему опасно</h3>
+                <ul>
+                    <li>Реакция должна быть мгновенной</li>
+                    <li>Легко «поймать падающий нож» без дна в стакане</li>
+                    <li>Плечо и объём легко делают большой минус</li>
+                </ul>
+            </div>
+        </div>
+        <p class="warn" style="margin-top:16px">
+            Новичкам авторский курс советует сначала освоить пробои/плотности/подтверждения.
+            Ножи — после насмотренности по стакану.
+        </p>
+    </section>
+
+    <!-- ========== ФАЗЫ ========== -->
+    <section id="phases" class="prose">
+        <h2>Фазы рынка — ключ к выживанию</h2>
+        <p class="section-lead">Из курса ч.2 (R-rFVJZ0Cwo): системы включаются и выключаются.</p>
+        <div class="card verdict">
+            <p>
+                <strong>Если пробои перестали работать — это не значит, что ты «разучился».</strong>
+                Часто рынок переключился: лучше работают заколы / отскоки / другая монета.
+                Задача скальпера — вовремя переключиться или не торговать, а не «доказать» старую систему.
+            </p>
+        </div>
+        <div class="grid-2" style="margin-top:16px">
+            <div class="card do">
+                <h3>Делать</h3>
+                <ul>
+                    <li>Вести журнал: что работало сегодня</li>
+                    <li>Смена фазы → смена сетапа</li>
+                    <li>Торговать INP, а не «всё подряд»</li>
+                </ul>
+            </div>
+            <div class="card dont">
+                <h3>Не делать</h3>
+                <ul>
+                    <li>Долбить мёртвые пробои неделями</li>
+                    <li>Месть-трейдинг после серии стопов</li>
+                    <li>FOMO после правильного выхода по системе</li>
+                </ul>
+            </div>
+        </div>
+    </section>
+
+    <!-- ========== ЧЕКЛИСТ ========== -->
+    <section id="checklist">
+        <h2>Чеклист новичка перед входом</h2>
+        <p class="section-lead">Распечатай / держи рядом с терминалом.</p>
+        <ul class="checklist">
+            <li>Монета INP: объём и движение выделяются сегодня</li>
+            <li>Фаза подходит выбранной системе (не «торгую всё подряд»)</li>
+            <li>Уровень/паттерн виден без лупы; не сопля</li>
+            <li>Есть подтверждение: лента / плотность / откуп / инициатива</li>
+            <li>Точка входа не делает меня стопом толпы (особенно на импульс-пробое)</li>
+            <li>Стоп = отмена сценария (конкретное место), не «ну посмотрим»</li>
+            <li>Цель понятна (хай/лой/затухание/выключение спуфа)</li>
+            <li>Объём позиции соразмерен волатильности (на сборе валы — меньше)</li>
+            <li>Если не пошло по сценарию — выход без оправданий</li>
+        </ul>
+    </section>
+
+    <!-- ========== СЛОВАРЬ ========== -->
+    <section id="dict">
+        <h2>Словарь автора</h2>
+        <table class="dict">
+            <tr><th>Термин</th><th>Как он это использует</th></tr>
+            <tr><td>INP / монета в игре</td><td>Актив с деньгами, объёмом, вниманием; основной фильтр</td></tr>
+            <tr><td>Плотность</td><td>Крупная лимитка в стакане; отскок или разъедание</td></tr>
+            <tr><td>Завал</td><td>Лестница плотностей; вход часто с дисконтом</td></tr>
+            <tr><td>Спуфер / переставляшка</td><td>Заявки, которые толкают цену, двигаясь со спредом</td></tr>
+            <tr><td>Закол</td><td>Прокол уровня тенью/коротким снятием с быстрым возвратом</td></tr>
+            <tr><td>Слом структуры</td><td>Пробой хая/лая коррекционной структуры после проторговки</td></tr>
+            <tr><td>Инициатива</td><td>Сильный технический вылет (стопы/участник), не «новостной рандом»</td></tr>
+            <tr><td>Ретест</td><td>Возврат к зоне инициативы; зеркалка</td></tr>
+            <tr><td>Пробой на импульс</td><td>Короткий снос ликвидности за уровнем</td></tr>
+            <tr><td>Пробой на потянуть</td><td>Тот же пробой, но с высиживанием волн/целей</td></tr>
+            <tr><td>Наклонка</td><td>Наклонный каскад касаний + поджатие</td></tr>
+            <tr><td>Сбор валы</td><td>Те же сетапы на 5с–15с на разогнанной монете</td></tr>
+            <tr><td>Нож</td><td>Резкий импульс; ловля — контртренд от точки остановки</td></tr>
+            <tr><td>Поджатие</td><td>Сжатие к уровню перед пробоем (треугольник/проторговка)</td></tr>
+        </table>
+    </section>
+
+    <!-- ========== ИСТОЧНИКИ ========== -->
+    <section id="sources">
+        <h2>Источники и файлы разбора</h2>
+        <ul class="src-list">
+            <li><a href="https://www.youtube.com/@rdnscalp/videos" target="_blank" rel="noopener">Канал @rdnscalp / videos</a></li>
+            <li><a href="https://www.youtube.com/watch?v=3BkfBZcEnHo" target="_blank" rel="noopener">3BkfBZcEnHo</a> — все рабочие стратегии (~80 мин)</li>
+            <li><a href="https://www.youtube.com/watch?v=pqi0vYLbuR0" target="_blank" rel="noopener">pqi0vYLbuR0</a> — курс ч.1</li>
+            <li><a href="https://www.youtube.com/watch?v=R-rFVJZ0Cwo" target="_blank" rel="noopener">R-rFVJZ0Cwo</a> — курс ч.2</li>
+            <li><a href="https://www.youtube.com/watch?v=N2XEVhHVh5U" target="_blank" rel="noopener">N2XEVhHVh5U</a> — ножи</li>
+            <li><a href="ANALYSIS.md">ANALYSIS.md</a> — краткий отчёт рядом с этим HTML</li>
+        </ul>
+        <p class="note" style="margin-top:16px">
+            Формат страницы повторяет пособия из старого проекта
+            <code>platform/docs_need_release/video_analysis/</code>
+            (например <code>sweep_raid_strategy_beginner.html</code>, <code>alex_sniper/ts_sniper_strategy.html</code>).
+        </p>
+    </section>
+
+    <footer>
+        Документация trading-platform · разбор публичного YouTube · не оферта и не инвестсовет.
+        Обновлено при сборке из транскриптов курса RdnScalp.
+    </footer>
+</div>
+    <script src="rdnscalp_strategy_anim.js?v=20261124" defer></script>
+</body>
+</html>

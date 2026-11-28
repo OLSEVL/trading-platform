@@ -161,6 +161,7 @@ INDICATOR_SUMMARIES: dict[str, str] = {
     'script:zigzagvolume': 'ZigZag поверх серии «volume»: ломаная по значимым экстремумам выбранного осциллятора/цены.',
     'script:zzbullspower': 'ZigZag поверх серии «bullspower»: ломаная по значимым экстремумам выбранного осциллятора/цены.',
     'tv:smc_flow': 'SMC Flow System — весь scripts.txt: UT/Hull/FVG/OB/3BR в одном слое с Inputs/Style/Visibility.',
+    'tv:price_action_dgt': 'Price Action S&R (DGT) — уровни поддержки/сопротивления, volume spikes, POC/VAH/VAL Volume Profile.',
 }
 
 

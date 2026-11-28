@@ -4,26 +4,27 @@
 <head>
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1" />
-  <title>Лог скана · Impulse</title>
-  <link rel="stylesheet" href="/static/app.css" />
+  <title>Лог скана · Trading</title>
+  <link rel="stylesheet" href="/static/app.css?v=ui-flat2" />
 </head>
 <body class="page-bot page-bot-log">
   <header class="top">
     <div class="row">
-      <div class="brand">Impulse Platform</div>
       <nav id="main-nav" class="main-nav"></nav>
       <span class="brand-sep">/</span>
       <a class="brand" id="bot-name-link" href="#">Bot</a>
       <span class="brand-sep">/</span>
       <div class="brand">Лог скана</div>
-      <span class="pill" id="bot-mode">dry_run</span>
-      <span class="pill" id="bot-status">stopped</span>
+      <span class="pill mode-pill" id="bot-mode" data-mode="dry_run">Симуляция</span>
     </div>
     <div class="row">
       <a class="btn secondary" id="link-bot" href="#">← Бот</a>
       <a class="btn secondary" id="link-settings" href="#">Настройки</a>
-      <button class="btn" id="btn-start" type="button">Start</button>
-      <button class="btn secondary" id="btn-stop" type="button">Stop</button>
+      <div class="bot-run" id="bot-run" data-state="stopped" aria-label="Управление ботом">
+        <span class="bot-run-state" id="bot-status" role="status" aria-live="polite">Остановлен</span>
+        <button class="btn bot-run-start" id="btn-start" type="button">Запуск</button>
+        <button class="btn bot-run-stop" id="btn-stop" type="button" disabled>Стоп</button>
+      </div>
     </div>
   </header>
 
@@ -77,7 +78,7 @@
       </aside>
     </div>
   </main>
-  <script src="/static/nav.js"></script>
-  <script src="/static/bot-log.js"></script>
+  <script src="/static/nav.js?v=nav7"></script>
+  <script src="/static/bot-log.js?v=runctl2"></script>
 </body>
 </html>

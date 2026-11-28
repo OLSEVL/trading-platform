@@ -16,6 +16,13 @@
   --up: #22c55e;
   --down: #ef4444;
   --warn: #f59e0b;
+  /* Кастомный скролл v2: 16px, скруглённый thumb + glow на hover (#3d9cf0) */
+  --scroll-size: 16px;
+  --scroll-track: rgba(14, 17, 22, 0.72);
+  --scroll-thumb: rgba(61, 156, 240, 0.45);
+  --scroll-thumb-hover: #3d9cf0;
+  --scroll-thumb-active: #5eb0f5;
+  --scroll-glow: 0 0 8px rgba(61, 156, 240, 0.55), 0 0 2px rgba(61, 156, 240, 0.9);
   font-family: "IBM Plex Sans", "Segoe UI", system-ui, sans-serif;
 }
 
@@ -26,6 +33,65 @@ body {
   background: radial-gradient(1200px 600px at 10% -10%, #1a2330 0%, var(--bg) 55%);
   color: var(--text);
   min-height: 100vh;
+}
+
+/* --- Скроллбары Impulse v2 (глобально) ---
+   16px, pill-скругление, glow #3d9cf0 на hover. Тёмный трек.
+   Firefox: scrollbar-width: 16px + scrollbar-color (glow только в WebKit). */
+html {
+  scrollbar-width: 16px; /* Firefox: явная ширина как у WebKit */
+  scrollbar-color: var(--scroll-thumb) var(--scroll-track);
+}
+html,
+body,
+* {
+  scrollbar-width: 16px;
+  scrollbar-color: var(--scroll-thumb) var(--scroll-track);
+}
+::-webkit-scrollbar,
+*::-webkit-scrollbar {
+  width: var(--scroll-size);
+  height: var(--scroll-size);
+}
+::-webkit-scrollbar-track,
+*::-webkit-scrollbar-track {
+  background: var(--scroll-track);
+  border-radius: 999px;
+}
+::-webkit-scrollbar-thumb,
+*::-webkit-scrollbar-thumb {
+  background: linear-gradient(
+    180deg,
+    rgba(61, 156, 240, 0.55) 0%,
+    rgba(61, 156, 240, 0.35) 100%
+  );
+  border-radius: 999px; /* закруглённые края ползунка */
+  border: 2px solid transparent;
+  background-clip: padding-box;
+  box-shadow: inset 0 0 0 1px rgba(61, 156, 240, 0.25);
+}
+::-webkit-scrollbar-thumb:hover,
+*::-webkit-scrollbar-thumb:hover {
+  background: var(--scroll-thumb-hover);
+  border: 2px solid transparent;
+  background-clip: padding-box;
+  /* Лёгкое свечение бренда при наведении */
+  box-shadow:
+    var(--scroll-glow),
+    inset 0 0 0 1px rgba(94, 176, 245, 0.5);
+}
+::-webkit-scrollbar-thumb:active,
+*::-webkit-scrollbar-thumb:active {
+  background: var(--scroll-thumb-active);
+  border: 2px solid transparent;
+  background-clip: padding-box;
+  box-shadow:
+    0 0 10px rgba(61, 156, 240, 0.7),
+    inset 0 0 0 1px rgba(255, 255, 255, 0.2);
+}
+::-webkit-scrollbar-corner,
+*::-webkit-scrollbar-corner {
+  background: transparent;
 }
 /* --- Страница «График» (/): на всю ширину/высоту окна --- */
 body.page-dashboard {
@@ -39,7 +105,7 @@ body.page-dashboard {
   display: flex;
   justify-content: space-between;
   align-items: baseline;
-  padding: 16px 24px;
+  padding: 16px 56px 16px 24px;
   border-bottom: 1px solid var(--line);
   background: rgba(14, 17, 22, 0.85);
   backdrop-filter: blur(8px);
@@ -50,7 +116,7 @@ body.page-dashboard {
 .brand { font-weight: 650; letter-spacing: 0.02em; font-size: 1.1rem; }
 .brand-sep { color: var(--muted); margin: 0 4px; }
 .muted { color: var(--muted); font-size: 0.85rem; }
-.main-nav { display: flex; gap: 6px; margin-left: 16px; }
+.main-nav { display: flex; gap: 6px; margin-left: 0; }
 .nav-link {
   color: var(--muted);
   text-decoration: none;
@@ -61,6 +127,23 @@ body.page-dashboard {
 }
 .nav-link:hover { color: var(--text); background: #1c2430; }
 .nav-link.active { color: var(--text); background: #243041; }
+.nav-gear {
+  position: absolute;
+  right: 16px;
+  top: 50%;
+  transform: translateY(-50%);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 36px;
+  height: 36px;
+  border-radius: 9px;
+  color: var(--muted);
+  text-decoration: none;
+}
+.nav-gear:hover { color: var(--text); background: #1c2430; }
+.nav-gear.active { color: var(--text); background: #243041; }
+.nav-gear svg { display: block; }
 .page-lead {
   color: var(--muted);
   font-size: 0.92rem;
@@ -75,6 +158,10 @@ body.page-dashboard {
   font-size: 0.72rem;
   font-weight: 400;
   line-height: 1.4;
+}
+/* Длинная подсказка с пунктами: сохраняем переводы строк из hints.js. */
+.hint-detail {
+  white-space: pre-line;
 }
 /* Страницы ботов — контент на всю ширину (как max-w-none в platform), без узкой колонки 1400px */
 .wrap {
@@ -118,12 +205,12 @@ body.page-bot .bot-chart-panel {
   border-right: 1px solid var(--line);
 }
 
-/* Сетка dashboard: сайдбар инструментов | холст графика */
+/* Сетка dashboard: инструменты | холст | стакан | ручная сделка (если открыта) */
 .dash {
   flex: 1;
   min-height: 0;
   display: grid;
-  grid-template-columns: 224px 1fr;
+  grid-template-columns: 224px minmax(0, 1fr) 228px auto;
   width: 100%;
   overflow: hidden;
 }
@@ -146,6 +233,48 @@ body.page-bot .bot-chart-panel {
   flex-shrink: 0;
 }
 .dash-aside-head h2 { margin: 0 0 10px; font-size: 0.95rem; }
+/* Поиск инструмента: кнопка обновления (↻) справа внутри поля */
+.sym-search {
+  position: relative;
+  display: block;
+}
+.sym-search input {
+  width: 100%;
+  box-sizing: border-box;
+  padding: 8px 36px 8px 10px;
+  border-radius: 8px;
+  border: 1px solid #1e2733;
+  background: #0b1220;
+  color: var(--text);
+  font-size: 0.88rem;
+}
+.sym-search input:focus {
+  outline: none;
+  border-color: #3b82f6;
+}
+.sym-search-refresh {
+  position: absolute;
+  right: 4px;
+  top: 50%;
+  transform: translateY(-50%);
+  width: 28px;
+  height: 28px;
+  padding: 0;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--muted);
+  font-size: 1.05rem;
+  line-height: 1;
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
+.sym-search-refresh:hover {
+  color: var(--text);
+  background: #1c2430;
+}
 .dash-syms {
   flex: 1;
   min-height: 0;
@@ -195,6 +324,65 @@ body.page-bot .bot-chart-panel {
   font-weight: 650;
   letter-spacing: 0.02em;
   white-space: nowrap;
+}
+/* Шестерёнка на тулбаре графика (главная / бот): попап «Отображение сделки» */
+.chart-gear-wrap {
+  position: relative;
+  flex-shrink: 0;
+}
+.chart-gear {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 34px;
+  height: 34px;
+  padding: 0;
+  border: 1px solid #2a3544;
+  border-radius: 8px;
+  background: #12171e;
+  color: var(--muted);
+  cursor: pointer;
+}
+.chart-gear:hover { color: var(--text); background: #1c2430; border-color: #3a4656; }
+.chart-gear.is-on { color: var(--text); background: #243041; border-color: #4a5a6e; }
+.chart-gear svg { display: block; }
+.chart-display-settings {
+  position: absolute;
+  top: calc(100% + 6px);
+  right: 0;
+  z-index: 40;
+  min-width: 240px;
+  padding: 10px 12px;
+  border: 1px solid #2a3544;
+  border-radius: 10px;
+  background: #12171e;
+  box-shadow: 0 10px 28px rgba(0, 0, 0, 0.45);
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.chart-display-settings[hidden] { display: none !important; }
+.chart-set-title {
+  font-size: 0.72rem;
+  font-weight: 650;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  color: var(--muted);
+}
+.chart-set-check {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 0;
+  font-size: 0.85rem;
+  color: var(--text);
+  cursor: pointer;
+  user-select: none;
+}
+.chart-set-check input {
+  width: 15px;
+  height: 15px;
+  accent-color: #c084fc; /* цвет линии BE */
 }
 /* Модалка выбора индикаторов (как OsEngine IndicatorCreateUi) */
 .ind-modal {
@@ -939,10 +1127,812 @@ body.ind-modal-open { overflow: hidden; }
   border-top: 1px solid var(--line);
   flex-shrink: 0;
 }
-/* Узкий экран только на совсем маленьких ширинах — иначе как platform: сайдбар слева */
+/* Правая колонка «Ручная сделка» на главной (/) — только когда открыта кнопкой «Сделка» */
+/* Стакан справа от графика: asks сверху, bids снизу, спред по центру */
+.dash-book {
+  border-left: 1px solid var(--line);
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  min-width: 0;
+  background: #0f141b;
+  overflow: hidden;
+}
+.dash-book-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  padding: 8px 10px 6px;
+  flex-shrink: 0;
+  border-bottom: 1px solid #1e2329;
+}
+.dash-book-head h2 {
+  margin: 0;
+  font-size: 0.92rem;
+  font-weight: 650;
+  flex: 1;
+  min-width: 0;
+}
+/* Таймфрейм стакана в шапке — бакет кластеров, независимо от ТФ графика */
+.book-tf {
+  flex-shrink: 0;
+  background: #0b1220;
+  color: var(--text);
+  border: 1px solid #1e2733;
+  border-radius: 6px;
+  font-size: 0.72rem;
+  font-variant-numeric: tabular-nums;
+  padding: 2px 4px;
+  cursor: pointer;
+}
+.book-tf:hover { border-color: #3a4658; }
+.book-gear {
+  flex-shrink: 0;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 28px;
+  height: 28px;
+  padding: 0;
+  border: 0;
+  border-radius: 8px;
+  background: transparent;
+  color: var(--muted);
+  cursor: pointer;
+}
+.book-gear:hover { color: var(--text); background: #1c2430; }
+.book-gear.is-on { color: var(--text); background: #243041; }
+.book-gear svg { display: block; }
+.book-settings {
+  flex-shrink: 0;
+  padding: 8px 10px 10px;
+  border-bottom: 1px solid #1e2329;
+  background: #0c1218;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.book-settings[hidden] { display: none !important; }
+.book-set-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin: 0;
+  font-size: 0.75rem;
+  color: var(--muted);
+}
+.book-set-row select {
+  background: #0b1220;
+  color: var(--text);
+  border: 1px solid #1e2733;
+  border-radius: 6px;
+  font-size: 0.75rem;
+  font-variant-numeric: tabular-nums;
+  padding: 3px 6px;
+  min-width: 5.5rem;
+  cursor: pointer;
+}
+.book-set-check {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 0;
+  font-size: 0.75rem;
+  color: var(--text);
+  cursor: pointer;
+}
+.book-set-check input { accent-color: #0ecb81; }
+/* Выбор цвета вспышек тиков (buy/sell) в шестерёнке стакана */
+.book-set-colors {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  margin: 0;
+  font-size: 0.75rem;
+  color: var(--muted);
+}
+.book-set-colors-picks {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+}
+.book-set-color {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  font-size: 0.68rem;
+  color: var(--text);
+  cursor: pointer;
+}
+.book-set-color input[type="color"] {
+  width: 28px;
+  height: 22px;
+  padding: 0;
+  border: 1px solid #1e2733;
+  border-radius: 4px;
+  background: #0b1220;
+  cursor: pointer;
+}
+.book-set-color input[type="color"]::-webkit-color-swatch-wrapper { padding: 1px; }
+.book-set-color input[type="color"]::-webkit-color-swatch {
+  border: 0;
+  border-radius: 3px;
+}
+.visually-hidden {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip: rect(0 0 0 0);
+}
+.dash-book-cols {
+  display: grid;
+  /* MetaScalp: Объём | Цена */
+  grid-template-columns: 1fr auto;
+  gap: 8px;
+  padding: 6px 10px;
+  color: var(--muted);
+  font-size: 0.68rem;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  flex-shrink: 0;
+}
+/* Лестница выше панели: скролл только у .book-core */
+.book-ladder {
+  flex: 0 0 auto;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  overflow: visible;
+  will-change: transform;
+}
+.book-side {
+  flex: 0 0 auto;
+  min-height: 0;
+  overflow: visible;
+  display: flex;
+  flex-direction: column;
+  justify-content: flex-end;
+}
+.book-asks { justify-content: flex-end; }
+.book-bids { justify-content: flex-start; }
+/* При ручном скролле спред едет вместе с лестницей (не «прибит» к середине панели) */
+.book-core.is-ladder-scrolled .book-ladder {
+  /* transform задаётся из JS */
+}
+/*
+ * Mid как на скрине MetaScalp: БЕЗ линий.
+ * Визуал спреда = заливка best-ask (красный) + best-bid (зелёный).
+ * #book-spread — нулевая высота, mid-цена только в шапке / sr-only.
+ */
+.book-spread {
+  /* Тоны со скрина (#6ad66a / #f07a7d); ask=зелёный, bid=красный — как просил пользователь */
+  --book-best-ask: #6ad66a;
+  --book-best-bid: #f07a7d;
+  flex-shrink: 0;
+  display: block;
+  padding: 0;
+  margin: 0;
+  min-height: 0;
+  height: 0;
+  max-height: 0;
+  overflow: hidden;
+  border: 0;
+  background: transparent;
+  box-shadow: none;
+  font-size: 0;
+  line-height: 0;
+  pointer-events: none;
+}
+.book-spread-px {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  padding: 0;
+  margin: -1px;
+  overflow: hidden;
+  clip: rect(0, 0, 0, 0);
+  white-space: nowrap;
+  border: 0;
+}
+.book-row {
+  position: relative;
+  display: grid;
+  /* MetaScalp DOM: объём слева, цена справа */
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 6px;
+  /* Фиксированная высота: лестница скроллится в .book-core, строки не сжимаются */
+  height: var(--book-row-h, 14px);
+  min-height: 0;
+  flex-shrink: 0;
+  box-sizing: border-box;
+  padding: 0 8px 0 6px;
+  font-size: var(--book-row-font, 0.72rem);
+  font-variant-numeric: tabular-nums;
+  line-height: var(--book-row-h, 14px);
+  z-index: 0;
+  align-items: center;
+  overflow: hidden;
+}
+.book-row::before {
+  content: "";
+  position: absolute;
+  inset: 0 auto 0 0;
+  width: var(--book-pct, 0%);
+  max-width: 55%;
+  z-index: -1;
+  pointer-events: none;
+  border-radius: 0 2px 2px 0;
+}
+/* Зоны как на скрине: ask — пастельный розовый, bid — пастельный зелёный */
+.book-row.ask {
+  color: #1a1a1a;
+  background: #f8c8c8;
+}
+.book-row.ask .book-sz { color: #1a1a1a; }
+.book-row.ask .book-px { color: #1a1a1a; }
+.book-row.ask::before { background: rgba(248, 160, 0, var(--book-alpha, 0.55)); }
+.book-row.bid {
+  color: #1a1a1a;
+  background: #d0f8d0;
+}
+.book-row.bid .book-sz { color: #1a1a1a; }
+.book-row.bid .book-px { color: #1a1a1a; }
+.book-row.bid::before { background: rgba(248, 160, 0, var(--book-alpha, 0.55)); }
+/* Лучший ask = зелёный, лучший bid = красный (тона со скрина) */
+.book-row.ask.best-ask {
+  background: #6ad66a;
+  font-weight: 700;
+}
+.book-row.ask.best-ask .book-sz,
+.book-row.ask.best-ask .book-px { color: #1a1a1a; }
+.book-row.ask.best-ask::before { opacity: 0.35; }
+.book-row.bid.best-bid {
+  background: #f07a7d;
+  font-weight: 700;
+}
+.book-row.bid.best-bid .book-sz,
+.book-row.bid.best-bid .book-px { color: #1a1a1a; }
+.book-row.bid.best-bid::before { opacity: 0.35; }
+.book-sz {
+  font-weight: 700;
+  text-align: left;
+  min-width: 0;
+  overflow: hidden;
+  white-space: nowrap;
+}
+.book-px {
+  font-weight: 600;
+  text-align: right;
+  min-width: 4.5em;
+}
+/*
+ * Вспышка тика: палитра скрина (зелёный buy / красный sell).
+ * Ширина ∝ объёму тика (--tick-flash-pct); НЕ накрывает колонку цены справа.
+ */
+.dash-book.tick-flash-off .book-row.tick-flash-buy,
+.dash-book.tick-flash-off .book-row.tick-flash-sell {
+  animation: none !important;
+}
+.dash-book.tick-flash-off .book-row.tick-flash-buy::after,
+.dash-book.tick-flash-off .book-row.tick-flash-sell::after {
+  display: none !important;
+}
+.book-row.tick-flash-buy,
+.book-row.tick-flash-sell {
+  position: relative;
+  z-index: 1;
+}
+.book-row.tick-flash-buy::after,
+.book-row.tick-flash-sell::after {
+  content: "";
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  left: 0;
+  /* Шире при большем объёме; оставляем ~4.5em под .book-px */
+  width: var(--tick-flash-pct, 28%);
+  max-width: calc(100% - 4.8em);
+  pointer-events: none;
+  z-index: 0; /* под текстом объёма/цены — не перекрывает цифры */
+  border-radius: 0 2px 2px 0;
+  animation: book-tick-flash-fade 0.42s ease-out forwards;
+}
+.book-row.tick-flash-buy::after {
+  /* Цвета из настроек (CSS vars на #dash-book); дефолт — палитра скрина */
+  background: color-mix(in srgb, var(--tick-flash-buy, #6ad66a) 72%, transparent);
+  box-shadow: inset 2px 0 0 var(--tick-flash-buy, #6ad66a);
+}
+.book-row.tick-flash-sell::after {
+  background: color-mix(in srgb, var(--tick-flash-sell, #f07a7d) 72%, transparent);
+  box-shadow: inset 2px 0 0 var(--tick-flash-sell, #f07a7d);
+}
+@keyframes book-tick-flash-fade {
+  0% { opacity: 1; }
+  100% { opacity: 0; }
+}
+/* ---- MetaScalp-режимы стакана (classic / ms / ms-full) ---- */
+.book-ms-body {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  /* Колесо на всём теле стакана (кластера/принты/DOM) */
+  overscroll-behavior: contain;
+}
+.book-core {
+  flex: 1;
+  min-height: 0;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  position: relative;
+  /* Единственный вертикальный скролл стакана */
+  overflow-x: hidden;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  cursor: grab;
+  user-select: none;
+  touch-action: pan-y;
+}
+.book-core.is-panning {
+  cursor: grabbing;
+  touch-action: none;
+}
+/* ⚙ «Прокрутка стакана» выкл — жёсткий lock: без grab, pan не стартует */
+.dash-book.book-scroll-off .book-core {
+  cursor: default;
+}
+.dash-book.book-scroll-off .book-core.is-panning {
+  cursor: default;
+}
+/* mid-линии убраны — акцент только на .best-ask / .best-bid */
+/* Привязка к графику: строки абсолютно по Y = priceToCoordinate / viewport */
+.dash-book.book-price-align .book-ms-body {
+  position: relative;
+}
+.dash-book.book-price-align .book-core,
+.dash-book.book-price-align .book-clusters {
+  position: relative;
+  overflow: hidden;
+}
+/* Лестница — containing block для asks/spread/bids (иначе offset после translateY врёт) */
+.dash-book.book-price-align #book-ladder,
+.dash-book.book-price-align .cluster-ladder {
+  position: relative;
+  overflow: hidden;
+  transform: none !important;
+}
+.dash-book.book-price-align .book-side,
+.dash-book.book-price-align .cluster-asks,
+.dash-book.book-price-align .cluster-bids {
+  position: absolute;
+  left: 0;
+  right: 0;
+  top: 0;
+  bottom: 0;
+  display: block;
+  overflow: visible;
+  justify-content: flex-start;
+  flex: none;
+}
+.dash-book.book-price-align .book-spread,
+.dash-book.book-price-align .cluster-mid {
+  display: none;
+  height: 0;
+  box-shadow: none;
+}
+.dash-book.book-price-align .dash-book-cols,
+.dash-book.book-price-align .cluster-head {
+  position: relative;
+  z-index: 3;
+  background: #0b0e11;
+}
+.dash.book-layout-ms,
+.bot-layout.book-layout-ms {
+  grid-template-columns: 224px minmax(0, 1fr) 248px auto;
+}
+.dash.book-layout-ms-full {
+  /* Кластера + принты + узкий DOM справа (как MetaScalp) */
+  grid-template-columns: 180px minmax(0, 1fr) minmax(380px, 480px) auto;
+}
+.bot-layout.book-layout-ms-full {
+  grid-template-columns: 180px minmax(0, 1fr) minmax(360px, 460px) 260px;
+}
+.dash-book.mode-ms-full .book-ms-body {
+  flex-direction: row;
+  gap: 0;
+}
+.dash-book.mode-ms-full .book-core {
+  flex: 0 0 168px;
+  width: 168px;
+  min-width: 148px;
+  max-width: 200px;
+  border-left: 1px solid #1e2329;
+  border-right: 0;
+}
+.book-clusters,
+.book-prints,
+.book-tape {
+  min-width: 0;
+  min-height: 0;
+  overflow: hidden;
+  background: #0b1016;
+}
+/* Кластера/принты только в MS полный — страховка, если JS снимет hidden */
+.dash-book:not(.mode-ms-full) #book-clusters,
+.dash-book:not(.mode-ms-full) #book-prints,
+.book-clusters[hidden],
+.book-prints[hidden],
+.book-tape[hidden] {
+  display: none !important;
+  flex: 0 !important;
+  width: 0 !important;
+  min-width: 0 !important;
+  max-width: 0 !important;
+  padding: 0 !important;
+  border: 0 !important;
+  overflow: hidden !important;
+}
+/* Кластера: footprint слева */
+.dash-book.mode-ms-full .book-clusters {
+  flex: 1.1;
+  min-width: 140px;
+  display: flex;
+  flex-direction: column;
+  /* Без своего скролла: сдвиг задаёт syncClusterFollow (translateY) */
+  overflow: hidden;
+}
+/* Центральная полоса принтов (пузыри), как в MetaScalp — не колонка цен */
+.dash-book.mode-ms-full .book-prints {
+  flex: 0 0 88px;
+  width: 88px;
+  position: relative;
+  background: #10151c;
+  border-left: 1px solid #1e2329;
+  overflow: hidden;
+}
+.dash-book.mode-ms-full .book-prints::before {
+  content: "";
+  position: absolute;
+  left: 0;
+  right: 0;
+  top: 50%;
+  height: 1px;
+  background: #2a3544;
+  pointer-events: none;
+}
+.book-print {
+  position: absolute;
+  left: 50%;
+  transform: translateX(-50%);
+  min-width: 22px;
+  padding: 1px 6px;
+  border-radius: 999px;
+  font-size: 0.62rem;
+  font-weight: 800;
+  font-variant-numeric: tabular-nums;
+  line-height: 1.35;
+  text-align: center;
+  white-space: nowrap;
+  pointer-events: none;
+  z-index: 2;
+  animation: book-print-fly 0.85s ease-out forwards;
+}
+.book-print.buy {
+  color: #0b1a12;
+  background: #0ecb81;
+  box-shadow: 0 0 8px rgba(14, 203, 129, 0.45);
+}
+.book-print.sell {
+  color: #1a0b0d;
+  background: #f6465d;
+  box-shadow: 0 0 8px rgba(246, 70, 93, 0.45);
+}
+@keyframes book-print-fly {
+  0% { opacity: 1; transform: translateX(-50%) scale(1); }
+  70% { opacity: 1; }
+  100% { opacity: 0; transform: translateX(18%) scale(0.92); }
+}
+/* Правая лента цен сделок отключена */
+.dash-book.mode-ms-full .book-tape,
+.book-tape[hidden] {
+  display: none !important;
+  flex: 0;
+  min-width: 0;
+  width: 0;
+  padding: 0;
+  border: 0;
+  overflow: hidden;
+}
+.tape-row {
+  display: grid;
+  grid-template-columns: 1fr auto;
+  gap: 6px;
+  padding: 1px 8px;
+  line-height: 1.35;
+}
+.tape-row.buy { color: #0ecb81; }
+.tape-row.sell { color: #f6465d; }
+.tape-sz { color: #848e9c; }
+.tape-empty { padding: 12px 8px; font-size: 0.72rem; }
+/* Плотности MS: поверх гистограммы — цвет tier 1–4 */
+.dash-book.mode-ms .book-row[data-tier]::before,
+.dash-book.mode-ms-full .book-row[data-tier]::before {
+  background: var(--book-tier);
+}
+.dash-book.mode-ms .book-row,
+.dash-book.mode-ms-full .book-row {
+  padding: 0 10px;
+  /* line-height/height — из --book-row-h (fit), иначе дефолт */
+  line-height: var(--book-row-h, 1.45);
+  font-size: 0.72rem;
+}
+.dash-book.mode-ms .book-spread,
+.dash-book.mode-ms-full .book-spread {
+  height: 0;
+  min-height: 0;
+  max-height: 0;
+  padding: 0;
+  background: transparent;
+}
+.book-ruler {
+  position: absolute;
+  right: 6px;
+  z-index: 4;
+  padding: 2px 7px;
+  border-radius: 6px;
+  background: rgba(18, 24, 32, 0.92);
+  border: 1px solid #2a3544;
+  color: #e0b35a;
+  font-size: 0.7rem;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+  pointer-events: none;
+  white-space: nowrap;
+}
+/* Footprint: строки = уровни стакана, в ячейках видны цифры объёма */
+.cluster-ladder {
+  --cluster-buy: #0ecb81;
+  --cluster-sell: #f6465d;
+  --cluster-sum-w: 48px;
+  height: auto;
+  flex: 0 0 auto;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  font-variant-numeric: tabular-nums;
+  font-size: 0.62rem;
+  line-height: var(--book-row-h, 14px);
+  overflow: visible;
+  will-change: transform;
+}
+/* Пока мало истории ТФ — только Σ на всю ширину, цифры крупные */
+.cluster-ladder-sumonly {
+  --cluster-sum-w: 100%;
+}
+.cluster-ladder-sumonly .cluster-head,
+.cluster-ladder-sumonly .cluster-row {
+  grid-template-columns: 1fr;
+}
+.cluster-ladder-sumonly .cluster-head > span:last-child { display: none; }
+.cluster-ladder-sumonly .cluster-tot {
+  justify-content: flex-end;
+  padding: 0 10px;
+  font-size: 0.72rem;
+  border-right: 0;
+}
+.cluster-head {
+  flex-shrink: 0;
+  display: grid;
+  /* Σ слева (первый столбик с цифрами) + колонки ТФ */
+  grid-template-columns: var(--cluster-sum-w) repeat(var(--cluster-cols, 4), minmax(0, 1fr));
+  gap: 1px;
+  padding: 6px 4px 4px;
+  color: #5e6673;
+  text-transform: uppercase;
+  letter-spacing: 0.03em;
+  font-size: 0.58rem;
+  align-items: center;
+}
+.cluster-head > span:last-child {
+  grid-column: 2 / -1;
+}
+.cluster-tot-h {
+  text-align: right;
+  padding-right: 6px;
+  font-weight: 700;
+  color: #848e9c;
+}
+.cluster-asks,
+.cluster-bids {
+  flex: 0 0 auto;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  overflow: visible;
+}
+.cluster-asks { justify-content: flex-end; }
+.cluster-bids { justify-content: flex-start; }
+.cluster-mid {
+  display: none !important;
+  height: 0;
+  min-height: 0;
+  padding: 0;
+  border: 0;
+  background: transparent;
+}
+.cluster-row {
+  display: grid;
+  grid-template-columns: var(--cluster-sum-w) repeat(var(--cluster-cols, 4), minmax(0, 1fr));
+  gap: 1px;
+  padding: 0 2px;
+  height: var(--book-row-h, 14px);
+  min-height: 0;
+  flex-shrink: 0;
+  box-sizing: border-box;
+  align-items: center;
+  overflow: hidden;
+  line-height: var(--book-row-h, 14px);
+}
+.cluster-cell {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 0;
+  padding: 0 1px;
+  border-radius: 1px;
+  background: #121820;
+  color: #c7ccd4;
+  font-weight: 700;
+  font-size: 0.64rem;
+  overflow: hidden;
+  white-space: nowrap;
+}
+.cluster-cell.empty {
+  background: #0e1319;
+  color: #2a3340;
+  font-weight: 400;
+}
+.cluster-cell.buy {
+  color: #0ecb81;
+  background: rgba(14, 203, 129, 0.18);
+}
+.cluster-cell.sell {
+  color: #f6465d;
+  background: rgba(246, 70, 93, 0.18);
+}
+/* Первый столбик Σ — крупные цифры напротив цены */
+.cluster-tot {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  padding-right: 5px;
+  font-weight: 800;
+  font-size: 0.66rem;
+  color: #c7ccd4;
+  min-width: 0;
+  overflow: hidden;
+  border-right: 1px solid #1a222c;
+}
+.cluster-tot.buy { color: #0ecb81; }
+.cluster-tot.sell { color: #f6465d; }
+@media (max-width: 1100px) {
+  .dash.book-layout-ms-full,
+  .bot-layout.book-layout-ms-full {
+    grid-template-columns: 1fr;
+  }
+  .dash-book.mode-ms-full .book-ms-body {
+    flex-direction: column;
+    max-height: 52vh;
+  }
+  .dash-book.mode-ms-full .book-clusters { max-height: 140px; min-width: 0; }
+  .dash-book.mode-ms-full .book-tape { max-height: 100px; }
+}
+.dash-trade {
+  border-left: 1px solid var(--line);
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  overflow: auto;
+  padding: 12px;
+  background: #0f141b;
+  gap: 8px;
+  width: 280px;
+  max-width: 320px;
+}
+.dash-trade[hidden],
+.mt-block[hidden] {
+  display: none !important;
+}
+/* Иконка $ в круге — переключатель «Ручная сделка», высота как у .btn «Индикаторы» */
+.btn-mt-toggle {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  padding: 8px 10px;
+  line-height: 0;
+}
+.btn-mt-toggle svg { display: block; }
+.btn-mt-toggle.is-on {
+  color: #67e8f9;
+  box-shadow: inset 0 0 0 1px #3d4d61;
+}
+.dash-trade > .hint,
+.dash-trade #mt-panel > .hint { margin: 0; flex-shrink: 0; }
+.dash-trade .field {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  margin: 0;
+  flex-shrink: 0;
+}
+.dash-trade .field-label {
+  font-size: 0.72rem;
+  color: var(--muted);
+}
+.dash-trade select {
+  width: 100%;
+  padding: 6px 8px;
+  border-radius: 8px;
+  border: 1px solid var(--line);
+  background: #0b0f14;
+  color: var(--text);
+  font-size: 0.85rem;
+}
+.dash-trade .manual-trade {
+  margin: 0;
+  flex-shrink: 0;
+}
+.dash-trade-foot { margin-top: 8px; }
+
+/* Общий collapsible для «Ручная сделка» (главная + бот), как JSON в настройках */
+.mt-block {
+  margin-top: 12px;
+  flex-shrink: 0;
+}
+.mt-block-head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+.mt-block-head > div:first-child {
+  flex: 1 1 140px;
+  min-width: 0;
+}
+.mt-block-head h2 {
+  margin: 0 0 4px;
+  font-size: 0.95rem;
+}
+.mt-block-head .hint {
+  margin: 0;
+  font-size: 0.75rem;
+  line-height: 1.35;
+}
+.mt-block-head-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-shrink: 0;
+}
+.mt-block-collapsible.is-collapsed .mt-block-head {
+  margin-bottom: 0;
+}
+
+/* Узкий экран: колонки стопкой; иначе как platform: сайдбар слева */
+@media (max-width: 960px) {
+  .dash { grid-template-columns: 224px minmax(0, 1fr) 200px; }
+}
 @media (max-width: 640px) {
   .dash { grid-template-columns: 1fr; }
   .dash-aside { max-height: 36vh; border-right: 0; border-bottom: 1px solid var(--line); }
+  .dash-book { max-height: 40vh; border-left: 0; border-top: 1px solid var(--line); }
 }
 .panel {
   background: var(--panel);
@@ -985,6 +1975,20 @@ h1, h2 { margin: 0 0 12px; font-size: 1.15rem; font-weight: 600; }
   text-decoration: none;
 }
 .bot-card-settings { flex-shrink: 0; text-decoration: none; }
+.bot-card-bt {
+  border: 1px solid rgba(34, 211, 238, 0.35);
+  background: rgba(8, 47, 73, 0.55);
+  color: #a5f3fc;
+}
+.bot-card-bt:hover { border-color: #22d3ee; color: #ecfeff; }
+.wr-pill { font-variant-numeric: tabular-nums; }
+/* Счётчик открытых сделок на /bots */
+.open-pill { font-variant-numeric: tabular-nums; opacity: 0.75; }
+.open-pill-on {
+  opacity: 1;
+  border-color: color-mix(in srgb, var(--accent) 55%, transparent);
+  color: var(--accent, #38bdf8);
+}
 .bot-crumb {
   color: var(--text);
   text-decoration: none;
@@ -1002,6 +2006,28 @@ h1, h2 { margin: 0 0 12px; font-size: 1.15rem; font-weight: 600; }
 .pill.running { background: #14532d; color: #bbf7d0; }
 .pill.stopped { background: #334155; color: #cbd5e1; }
 .pill.error { background: #7f1d1d; color: #fecaca; }
+/* Инструмент + эмулируемый баланс в одной строке на тулбаре графика бота */
+.bot-chart-toolbar .chart-title-row {
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+  flex-shrink: 0;
+  white-space: nowrap;
+}
+.bot-chart-toolbar .chart-title-row h2 {
+  margin: 0;
+}
+.bot-chart-toolbar .pill.bot-equity {
+  flex-shrink: 0;
+  font-size: 0.78rem;
+  font-weight: 650;
+  font-variant-numeric: tabular-nums;
+  letter-spacing: 0.01em;
+  background: #1e293b;
+  color: #e2e8f0;
+}
+.bot-chart-toolbar .pill.bot-equity.up { background: #14532d; color: #bbf7d0; }
+.bot-chart-toolbar .pill.bot-equity.down { background: #7f1d1d; color: #fecaca; }
 
 /* Страница бота: три колонки на всю высоту; лог — компактная полоса снизу */
 .bot-page { display: flex; flex-direction: column; gap: 8px; min-height: 0; }
@@ -1066,8 +2092,8 @@ h1, h2 { margin: 0 0 12px; font-size: 1.15rem; font-weight: 600; }
 
 .bot-layout {
   display: grid;
-  /* Три колонки одной высоты — на весь остаток viewport (как .dash на главной) */
-  grid-template-columns: 240px minmax(0, 1fr) 320px;
+  /* Пары | график | стакан | сигналы */
+  grid-template-columns: 220px minmax(0, 1fr) 200px 280px;
   gap: 0;
   flex: 1 1 0;
   min-height: 0;
@@ -1079,8 +2105,12 @@ h1, h2 { margin: 0 0 12px; font-size: 1.15rem; font-weight: 600; }
   height: 100%;
   max-height: 100%;
 }
+@media (max-width: 1280px) {
+  .bot-layout { grid-template-columns: 200px minmax(0, 1fr) 180px 240px; }
+}
 @media (max-width: 1100px) {
   .bot-layout { grid-template-columns: 1fr; flex: none; }
+  .bot-layout > .dash-book { max-height: 36vh; border-left: 0; border-top: 1px solid var(--line); }
 }
 .bot-side-panel {
   display: flex;
@@ -1098,9 +2128,8 @@ h1, h2 { margin: 0 0 12px; font-size: 1.15rem; font-weight: 600; }
   margin: 0 0 8px;
 }
 .bot-aside-head h2 { margin: 0 0 10px; font-size: 0.95rem; }
-.bot-aside-head .field { margin: 0 0 6px; }
+.bot-aside-head .sym-search { margin: 0 0 6px; }
 .bot-aside-head .hint { margin: 0; }
-.bot-aside-head .btn { padding: 4px 10px; font-size: 0.78rem; }
 .side-list {
   flex: 1;
   min-height: 0;
@@ -1295,13 +2324,186 @@ body.page-bot-log .bot-round-stats .hint { display: block; margin: 0 0 10px; }
 }
 .signal.long { border-left: 3px solid var(--up); }
 .signal.short { border-left: 3px solid var(--down); }
+.signal { cursor: pointer; }
+/* Тикер в сигнале/позиции: явная ссылка на график этой пары у текущего бота */
+.sig-sym {
+  display: inline;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: #67e8f9;
+  font: inherit;
+  font-weight: 700;
+  cursor: pointer;
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}
+.sig-sym:hover { color: #a5f3fc; }
 /*
  * Форма /bots/{id}/settings:
- * 3 колонки + CSS subgrid — подписи, инпуты и хинты в ряд на одной линии.
+ * тематические карточки (как space-y блоки на platform) + сетка полей.
  */
+/* Настройки: колонка по центру, тянется почти на всю ширину экрана */
+body.page-bot-settings .wrap.settings-page {
+  width: min(100%, 1920px);
+  max-width: none;
+  margin-left: auto;
+  margin-right: auto;
+  padding-left: 24px;
+  padding-right: 24px;
+  box-sizing: border-box;
+}
+body.page-bot-settings .settings-block,
+body.page-bot-settings .settings-toc,
+body.page-bot-settings .settings-actions-sticky {
+  width: 100%;
+}
+.settings-stack {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+/* Якорное оглавление разделов */
+.settings-toc {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px 12px;
+  margin: 0 0 14px;
+  padding: 10px 12px;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: rgba(22, 27, 34, 0.65);
+}
+.settings-toc a {
+  font-size: 0.78rem;
+  color: var(--muted);
+  text-decoration: none;
+  border-bottom: 1px dotted transparent;
+}
+.settings-toc a:hover {
+  color: var(--text);
+  border-bottom-color: var(--muted);
+}
+/* Карточка секции: заголовок + сетка полей */
+.settings-block {
+  background: var(--panel);
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  padding: 14px 16px 16px;
+}
+.settings-block-head {
+  margin: 0 0 12px;
+  padding-bottom: 10px;
+  border-bottom: 1px solid var(--line);
+}
+/* Заголовок + кнопка сворачивания (JSON и др.) */
+.settings-block-head-row {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+.settings-block-head-row > div {
+  flex: 1 1 240px;
+  min-width: 0;
+}
+.settings-block-collapsible.is-collapsed .settings-block-head {
+  margin-bottom: 0;
+  padding-bottom: 0;
+  border-bottom: none;
+}
+.settings-collapse-body[hidden] {
+  display: none !important;
+}
+.settings-block-head h2 {
+  margin: 0 0 4px;
+  font-size: 1.05rem;
+  font-weight: 650;
+  letter-spacing: 0.01em;
+}
+.settings-block-head p {
+  margin: 0;
+  font-size: 0.8rem;
+  line-height: 1.4;
+  color: var(--muted);
+}
+.settings-block-head code {
+  font-size: 0.78em;
+  color: #9ecbff;
+}
+/* Подраздел SL→BE: лёгкий акцент, чтобы не сливался с «Риск и выход» */
+.settings-block-sl-be {
+  border-color: rgba(192, 132, 252, 0.35);
+  box-shadow: inset 3px 0 0 rgba(192, 132, 252, 0.55);
+}
+.settings-block-sl-be .settings-block-head h2 {
+  color: #e9d5ff;
+}
+.settings-actions-sticky {
+  position: sticky;
+  bottom: 10px;
+  z-index: 5;
+  margin-top: 4px;
+  padding: 12px 14px;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  background: rgba(13, 17, 23, 0.92);
+  backdrop-filter: blur(8px);
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+  align-items: center;
+}
+/* Большой textarea JSON-конфига (как на platform) */
+.config-json-field {
+  display: flex !important;
+  flex-direction: column;
+  gap: 6px;
+  grid-row: auto !important;
+}
+.config-json-field > .hint { min-height: 0; }
+textarea.config-json {
+  width: 100%;
+  min-height: 320px;
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  font-size: 0.78rem;
+  line-height: 1.45;
+  tab-size: 2;
+}
+/* Telegram: список подписчиков и recipients */
+textarea.tg-subs {
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  font-size: 0.82rem;
+  min-height: 96px;
+}
+.tg-recipients-box {
+  display: flex !important;
+  flex-direction: column;
+  gap: 6px;
+  padding: 10px 12px;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: rgba(0, 0, 0, 0.25);
+  grid-row: auto !important;
+}
+.tg-recipients-box > .hint,
+.tg-recipients-box > .field-label { min-height: 0; }
+.tg-recipients-list {
+  margin: 0;
+  padding-left: 1.1rem;
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  font-size: 0.8rem;
+  color: var(--text);
+}
+.tg-recipients-list li { margin: 2px 0; }
+.tg-recipients-list .tg-primary { color: #6ee7a8; }
+.tg-actions { grid-row: auto !important; }
 .settings-grid {
   display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
+  /* На широком экране поля равномерно заполняют карточку */
+  grid-template-columns: repeat(auto-fit, minmax(260px, 1fr));
   column-gap: 16px;
   row-gap: 4px;
   align-items: stretch;
@@ -1309,7 +2511,7 @@ body.page-bot-log .bot-round-stats .hint { display: block; margin: 0 0 10px; }
 .settings-grid .field-span {
   grid-column: 1 / -1;
 }
-/* Заголовок секции внутри формы — на всю ширину сетки */
+/* Старый заголовок секции внутри одной сетки (на случай других страниц) */
 .settings-section-title {
   grid-column: 1 / -1;
   margin: 18px 0 8px;
@@ -1435,3 +2637,880 @@ textarea {
   label.field { grid-template-rows: none; grid-row: auto; display: flex; flex-direction: column; gap: 6px; }
   label.field > .hint { min-height: 0; }
 }
+
+/* --- Ручная сделка (бот) --- */
+.manual-trade {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin: 0 0 10px;
+  padding: 10px;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: rgba(0, 0, 0, 0.22);
+  flex-shrink: 0;
+}
+.manual-trade .field {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  margin: 0;
+}
+.manual-trade .field-label {
+  font-size: 0.72rem;
+  color: var(--muted);
+}
+.manual-trade input {
+  width: 100%;
+  padding: 6px 8px;
+  border-radius: 8px;
+  border: 1px solid var(--line);
+  background: #0b0f14;
+  color: var(--text);
+  font-size: 0.85rem;
+}
+.manual-trade-row {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 6px;
+}
+.manual-trade-actions {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 8px;
+}
+.btn.mt-buy {
+  background: #0d7a4f;
+  color: #ecfdf5;
+}
+.btn.mt-buy:hover { background: #0f9460; }
+.btn.mt-sell {
+  background: #9f1239;
+  color: #ffe4e6;
+}
+.btn.mt-sell:hover { background: #be123c; }
+.btn-close-trade {
+  flex-shrink: 0;
+  padding: 4px 8px !important;
+  font-size: 0.72rem !important;
+}
+#mt-msg { font-size: 0.75rem; min-height: 1em; }
+
+/* --- Карточки открытых сделок (/bots/{id}/cards) --- */
+body.page-cards {
+  min-height: 100vh;
+  display: flex;
+  flex-direction: column;
+}
+.cards-page {
+  flex: 1;
+  width: min(1400px, 100%);
+  margin: 0 auto;
+  padding: 16px 18px 28px;
+}
+.cards-page-head h1 {
+  margin: 0 0 4px;
+  font-size: 1.35rem;
+  font-weight: 650;
+}
+.cards-sound-label {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 0.85rem;
+  color: var(--muted);
+  cursor: pointer;
+  user-select: none;
+}
+.cards-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(280px, 1fr));
+  gap: 14px;
+  margin-top: 14px;
+  /* Не даём Chrome scroll-anchoring «догонять» наш restore при poll. */
+  overflow-anchor: none;
+}
+.cards-empty {
+  grid-column: 1 / -1;
+  text-align: center;
+  padding: 48px 16px;
+  color: var(--muted);
+  border: 1px dashed var(--line);
+  border-radius: 12px;
+  background: rgba(0, 0, 0, 0.2);
+}
+.trade-card {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 14px;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  background: #12171e;
+  cursor: pointer;
+  transition: border-color 0.15s ease, background 0.15s ease;
+  overflow: hidden;
+}
+.trade-card:hover {
+  border-color: #2a3544;
+  background: #151b24;
+}
+.trade-card-top {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 8px;
+}
+.trade-card-pair-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 6px 10px;
+  min-width: 0;
+}
+.trade-card-pair {
+  font-weight: 650;
+  color: var(--accent);
+  text-decoration: none;
+}
+.trade-card-pair:hover { text-decoration: underline; }
+.trade-card-price {
+  font-size: 1rem;
+  font-weight: 650;
+  color: var(--text);
+}
+.trade-card-side {
+  flex-shrink: 0;
+  font-size: 0.72rem;
+  font-weight: 650;
+  padding: 3px 8px;
+  border-radius: 6px;
+  border: 1px solid;
+}
+.trade-card-side.up {
+  color: #6ee7b7;
+  background: rgba(13, 122, 79, 0.35);
+  border-color: rgba(14, 203, 129, 0.35);
+}
+.trade-card-side.down {
+  color: #fda4af;
+  background: rgba(159, 18, 57, 0.35);
+  border-color: rgba(246, 70, 93, 0.35);
+}
+.trade-card-meta {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px 12px;
+  font-size: 0.75rem;
+  color: var(--muted);
+}
+.trade-card-active { color: #34d399; }
+.trade-card-pnl.up { color: #34d399; }
+.trade-card-pnl.down { color: #fb7185; }
+/* Явные уровни входа / SL / TP — цвета/заливка как chart-trade-overlay.js */
+.trade-card-levels {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px 8px;
+  font-size: 0.78rem;
+  color: var(--muted);
+  padding: 4px;
+  border-radius: 8px;
+  border: 1px solid #1e2733;
+  background: rgba(0, 0, 0, 0.22);
+}
+.trade-card-levels > span {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 4px 8px;
+  border-radius: 6px;
+  line-height: 1.2;
+}
+.trade-card-levels b { font-weight: 650; }
+/* Вход: золотая линия #f0b90b */
+.trade-card-levels .lvl-entry {
+  color: #f0b90b;
+  background: rgba(240, 185, 11, 0.14);
+  border: 1px solid rgba(240, 185, 11, 0.35);
+}
+.trade-card-levels .lvl-entry b { color: #f0b90b; }
+/* BE: фиолетовый как chart-trade-overlay COL_BE #c084fc */
+.trade-card-levels .lvl-be {
+  color: #c084fc;
+  background: rgba(192, 132, 252, 0.16);
+  border: 1px solid rgba(192, 132, 252, 0.4);
+}
+.trade-card-levels .lvl-be b { color: #c084fc; }
+/* Pref impulse_show_be=0 (шестерёнка на графике) — прячем бейдж BE на карточках. */
+body.cards-hide-be .trade-card-levels .lvl-be { display: none; }
+.trade-card-levels .card-entry-time {
+  margin-left: 2px;
+  opacity: 0.85;
+  font-weight: 600;
+  letter-spacing: 0.02em;
+}
+/* SL: красная заливка #f6465d / rgba(246,70,93,0.18) */
+.trade-card-levels .lvl-sl {
+  color: #f6465d;
+  background: rgba(246, 70, 93, 0.18);
+  border: 1px solid rgba(246, 70, 93, 0.4);
+}
+.trade-card-levels .lvl-sl b { color: #f6465d; }
+.trade-card-levels .card-sl-protect {
+  font-style: normal;
+  font-size: 0.72em;
+  font-weight: 700;
+  margin-left: 4px;
+  padding: 1px 5px;
+  border-radius: 4px;
+  color: #c084fc;
+  background: rgba(192, 132, 252, 0.18);
+  border: 1px solid rgba(192, 132, 252, 0.4);
+}
+/* TP: зелёная заливка #0ecb81 / rgba(14,203,129,0.18) */
+.trade-card-levels .lvl-tp {
+  color: #0ecb81;
+  background: rgba(14, 203, 129, 0.18);
+  border: 1px solid rgba(14, 203, 129, 0.4);
+}
+.trade-card-levels .lvl-tp b { color: #0ecb81; }
+.trade-card-chart {
+  border-radius: 8px;
+  border: 1px solid #1e2329;
+  background: #0b0e11;
+  overflow: hidden;
+  /* Фикс. высота слота: смена data-URI не меняет layout → нет прыжка скролла. */
+  aspect-ratio: 16 / 9;
+  min-height: 120px;
+  overflow-anchor: none;
+}
+.trade-card-chart img {
+  display: block;
+  width: 100%;
+  height: 100%;
+  min-height: 120px;
+  object-fit: cover;
+}
+.trade-card-chart.missing {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  color: var(--muted);
+  font-size: 0.75rem;
+  border-style: dashed;
+}
+.trade-card-strategy {
+  padding: 10px;
+  border-radius: 8px;
+  border: 1px solid #1e2733;
+  background: rgba(0, 0, 0, 0.28);
+}
+.card-strategy-title {
+  font-weight: 650;
+  font-size: 0.85rem;
+  color: var(--text);
+}
+.card-strategy-narrative {
+  margin: 6px 0 0;
+  font-size: 0.78rem;
+  line-height: 1.4;
+  color: #9aa7b5;
+}
+.card-technical {
+  margin-top: 8px;
+  font-size: 0.72rem;
+  line-height: 1.4;
+  color: #6b7785;
+}
+.trade-card-actions {
+  display: flex;
+  gap: 8px;
+}
+.trade-card-actions .btn-sm {
+  padding: 4px 10px;
+  font-size: 0.75rem;
+}
+.mono { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; }
+
+/* Модалка карточки */
+.card-modal {
+  position: fixed;
+  inset: 0;
+  z-index: 1400;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 16px;
+}
+.card-modal[hidden] { display: none !important; }
+.card-modal-backdrop {
+  position: absolute;
+  inset: 0;
+  background: rgba(0, 0, 0, 0.72);
+}
+.card-modal-dialog {
+  position: relative;
+  z-index: 1;
+  width: min(920px, 100%);
+  max-height: 90vh;
+  overflow: auto;
+  border-radius: 14px;
+  border: 1px solid #2a3544;
+  background: #12171e;
+  box-shadow: 0 24px 48px rgba(0, 0, 0, 0.45);
+}
+.card-modal-close {
+  position: absolute;
+  top: 10px;
+  right: 12px;
+  z-index: 2;
+  border: 0;
+  background: #1e2733;
+  color: #c7d0da;
+  width: 32px;
+  height: 32px;
+  border-radius: 8px;
+  font-size: 1.25rem;
+  line-height: 1;
+  cursor: pointer;
+}
+.card-modal-close:hover { background: #2a3544; color: #fff; }
+.card-modal-body {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 0;
+}
+@media (max-width: 760px) {
+  .card-modal-body { grid-template-columns: 1fr; }
+}
+.card-modal-chart {
+  padding: 14px;
+  background: #0b0e11;
+  border-right: 1px solid var(--line);
+}
+@media (max-width: 760px) {
+  .card-modal-chart { border-right: 0; border-bottom: 1px solid var(--line); }
+}
+.card-modal-chart img {
+  display: block;
+  width: 100%;
+  max-height: 320px;
+  object-fit: contain;
+  border-radius: 8px;
+  border: 1px solid #1e2329;
+  background: #0b0e11;
+}
+.card-modal-info {
+  padding: 18px 18px 16px;
+}
+.card-modal-info h2 {
+  margin: 0 28px 12px 0;
+  font-size: 1.1rem;
+}
+.card-modal-dl {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 8px 14px;
+  margin: 0;
+  font-size: 0.85rem;
+}
+.card-modal-dl dt {
+  margin: 0;
+  color: var(--muted);
+  font-size: 0.72rem;
+}
+.card-modal-dl dd {
+  margin: 2px 0 0;
+  color: var(--text);
+}
+.card-modal-dl a { color: var(--accent); }
+.card-modal-dl .up { color: #34d399; font-weight: 650; }
+.card-modal-dl .down { color: #fb7185; font-weight: 650; }
+.card-modal-strategy {
+  margin-top: 14px;
+  padding: 12px;
+  border-radius: 8px;
+  border: 1px solid #1e2733;
+  background: rgba(0, 0, 0, 0.28);
+}
+.card-modal-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 16px;
+}
+
+/* ——— Аналитика ботов (/bots/analytics, pairs) ——— */
+.analytics-page { display: grid; gap: 14px; }
+.analytics-toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  gap: 14px 18px;
+}
+.analytics-toolbar .field.inline {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  margin: 0;
+  min-width: 12rem;
+}
+.analytics-toolbar select {
+  background: #0b1220;
+  color: var(--text);
+  border: 1px solid #1e2733;
+  border-radius: 8px;
+  padding: 8px 10px;
+  font-size: 0.9rem;
+}
+.analytics-axis-hint { align-self: center; font-size: 0.78rem; }
+.analytics-best {
+  border: 1px solid rgba(16, 185, 129, 0.35);
+  background: rgba(6, 78, 59, 0.25);
+  border-radius: 10px;
+  padding: 12px 14px;
+}
+.analytics-best.muted {
+  border-color: #1e2733;
+  background: rgba(15, 23, 42, 0.5);
+  color: var(--muted);
+}
+.analytics-best-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 8px 12px;
+  margin-bottom: 6px;
+}
+.analytics-best-label { color: #6ee7b7; font-size: 0.85rem; }
+.analytics-best-body {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px 16px;
+  align-items: baseline;
+  font-size: 0.95rem;
+}
+.analytics-overall { display: flex; flex-wrap: wrap; gap: 10px; }
+.analytics-badge {
+  display: inline-flex;
+  flex-wrap: wrap;
+  gap: 6px 10px;
+  align-items: baseline;
+  border: 1px solid #1e2733;
+  background: rgba(15, 23, 42, 0.7);
+  border-radius: 8px;
+  padding: 8px 12px;
+  font-size: 0.88rem;
+}
+.analytics-charts { display: grid; gap: 14px; }
+/* Ширина колонки подписи оси. Одна на оба графика: winrate сдвигается этой
+   колонкой, баланс — тем же отступом слева (см. .analytics-canvas-balance). */
+.analytics-chart-card {
+  --analytics-axis-w: 2.6rem;
+  padding: 14px;
+}
+.analytics-chart-head {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  align-items: center;
+  gap: 8px;
+  margin-bottom: 8px;
+}
+.analytics-chart-head h2 {
+  margin: 0;
+  font-size: 0.95rem;
+  font-weight: 600;
+}
+.analytics-chart-meta {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-bottom: 10px;
+}
+/* Качество сделок: PF<1 (avg win < avg loss) — красный, иначе зелёный. */
+.analytics-metrics strong { font-weight: 650; }
+.met-good { color: #34d399; }
+.met-bad { color: #fb7185; }
+.analytics-chart-row {
+  display: flex;
+  gap: 8px;
+  min-width: 280px;
+}
+.analytics-yaxis {
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  font-size: 0.65rem;
+  color: var(--muted);
+  text-align: right;
+  padding: 4px 0;
+  user-select: none;
+  flex-shrink: 0;
+  width: var(--analytics-axis-w, 2.6rem);
+  line-height: 1.2;
+}
+.analytics-canvas-wrap {
+  position: relative;
+  height: 18rem;
+  flex: 1;
+  min-width: 0;
+}
+/* Второй график в карточке бота: ниже winrate, без фиксированной шкалы 0–100. */
+.analytics-chart-block + .analytics-chart-block { margin-top: 14px; }
+.analytics-chart-kicker {
+  margin: 0 0 6px;
+  font-size: 0.72rem;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  color: var(--muted);
+}
+.analytics-canvas-balance {
+  height: 12rem;
+  /* Тот же левый отступ, что у winrate: колонка оси + gap .analytics-chart-row (8px).
+     width:auto — блок сам занимает оставшуюся ширину, не вылезая за отступ. */
+  width: auto;
+  margin-left: calc(var(--analytics-axis-w, 2.6rem) + 8px);
+}
+.analytics-balance-note {
+  margin: 6px 0 0;
+  font-size: 0.75rem;
+  color: var(--muted);
+}
+.link-pairs {
+  color: #60a5fa;
+  font-size: 0.78rem;
+  text-decoration: none;
+}
+.link-pairs:hover { color: #93c5fd; }
+.wr-good { color: #34d399; font-weight: 650; }
+.wr-w { color: #34d399; }
+.wr-l { color: #fb7185; }
+.analytics-table-wrap { padding: 0; overflow: hidden; }
+.analytics-table-wrap .overflow-x { overflow-x: auto; }
+.analytics-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 0.85rem;
+}
+.analytics-table th,
+.analytics-table td {
+  padding: 10px 14px;
+  text-align: left;
+  border-bottom: 1px solid #1e2733;
+}
+.analytics-table th {
+  background: #0b1220;
+  color: var(--muted);
+  font-size: 0.72rem;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+}
+.analytics-table tbody tr:hover { background: rgba(30, 41, 59, 0.45); }
+
+/* ——— Лента сделок (/bots/live-trades) ——— */
+.live-trades-page { display: grid; gap: 12px; }
+.live-trades-head h1 {
+  margin: 0;
+  font-size: 1.35rem;
+  font-weight: 650;
+}
+/* Тулбар фильтра/сортировки — те же токены, что analytics-toolbar. */
+.live-trades-toolbar {
+  padding: 12px 14px;
+}
+.live-trades-table-wrap { padding: 0; overflow: hidden; }
+.live-trades-table-wrap .overflow-x { overflow-x: auto; }
+.live-trades-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 0.82rem;
+}
+.live-trades-table th,
+.live-trades-table td {
+  padding: 9px 12px;
+  text-align: left;
+  border-bottom: 1px solid #1e2733;
+  white-space: nowrap;
+}
+.live-trades-table th {
+  background: #0b1220;
+  color: var(--muted);
+  font-size: 0.68rem;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  position: sticky;
+  top: 0;
+  z-index: 1;
+}
+/* Кликабельный заголовок «Бот» — цикл сортировки без лишней рамки/карточки. */
+.live-th-sort {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  letter-spacing: inherit;
+  text-transform: inherit;
+  cursor: pointer;
+}
+.live-th-sort:hover { color: var(--text, #e2e8f0); }
+.live-th-sort.is-active { color: var(--accent, #3d9cf0); }
+.live-sort-ind {
+  font-size: 0.65rem;
+  min-width: 0.7em;
+  opacity: 0.9;
+}
+.live-trades-table tbody tr:hover { background: rgba(30, 41, 59, 0.45); }
+.live-row-new { background: rgba(8, 47, 73, 0.35); }
+.live-row-target {
+  background: rgba(120, 53, 15, 0.35);
+  outline: 1px solid rgba(245, 158, 11, 0.45);
+}
+.live-empty {
+  text-align: center;
+  padding: 2rem 1rem !important;
+  color: var(--muted);
+}
+.live-trades-table .mono { font-variant-numeric: tabular-nums; font-family: ui-monospace, SFMono-Regular, Menlo, monospace; }
+.live-trades-table .xs { font-size: 0.75rem; }
+.side-long { color: #34d399; font-weight: 650; }
+.side-short { color: #fb7185; font-weight: 650; }
+.res-draw { color: #fbbf24; }
+.btn-xs {
+  padding: 3px 8px !important;
+  font-size: 0.72rem !important;
+}
+.pill.open { background: #14532d; color: #bbf7d0; }
+.pill.closed { background: #334155; color: #cbd5e1; }
+
+/* Пагинация истории сделок (/bots/trades). */
+.hist-pager {
+  padding: 8px 4px 4px;
+  gap: 12px;
+  align-items: center;
+}
+.hist-pager[hidden] { display: none !important; }
+.hist-pager .btn:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+
+/* ——— Бэктест ——— */
+.backtest-page { display: grid; gap: 14px; }
+.backtest-form { display: grid; gap: 12px; }
+.backtest-controls { flex-wrap: wrap; gap: 12px; align-items: flex-end; }
+.bt-universe { margin-top: 12px; }
+.backtest-status { font-weight: 600; }
+.bt-progress { display: grid; gap: 6px; }
+.bt-progress[hidden] { display: none !important; }
+.bt-progress-bar {
+  height: 6px;
+  background: #1e2733;
+  border-radius: 99px;
+  overflow: hidden;
+}
+.bt-progress-fill { height: 100%; width: 0; background: #22d3ee; transition: width 0.3s; }
+.bt-history h2 { margin: 0 0 6px; font-size: 1rem; }
+.bt-history .hint { margin-bottom: 10px; }
+.bt-hist-row { cursor: pointer; }
+.bt-hist-row:hover td { background: #1c2430; }
+.bt-hist-row.is-active td { background: #243041; box-shadow: inset 3px 0 0 #22d3ee; }
+/* Ссылка на прогон занимает всю ячейку — клик по строке = ?run= */
+.bt-hist-open {
+  display: block;
+  color: inherit;
+  text-decoration: none;
+  margin: -10px -14px;
+  padding: 10px 14px;
+}
+.bt-hist-open:hover { color: inherit; }
+.bt-hist-st { font-size: 0.78rem; }
+.bt-hist-st.completed { color: #86efac; }
+.bt-hist-st.running, .bt-hist-st.queued { color: #67e8f9; }
+.bt-hist-st.failed { color: #fca5a5; }
+.bt-hist-st.cancelled { color: #94a3b8; }
+.bt-hist-del {
+  border: 0;
+  background: transparent;
+  color: #fca5a5;
+  cursor: pointer;
+  font-size: 0.85rem;
+  padding: 2px 8px;
+  border-radius: 6px;
+  opacity: 0.8;
+}
+.bt-hist-del:hover { background: #3f1d1d; opacity: 1; color: #fecaca; }
+.backtest-metrics {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(9rem, 1fr));
+  gap: 8px;
+}
+.bt-metric {
+  border: 1px solid #1e2733;
+  background: rgba(15, 23, 42, 0.7);
+  border-radius: 8px;
+  padding: 8px 10px;
+}
+.bt-metric-v { font-variant-numeric: tabular-nums; font-weight: 650; }
+#bt-equity { width: 100%; height: 160px; background: #0b1220; border-radius: 8px; }
+
+/* --- UI flat: без скруглений (торговой терминал, чёткие грани) --- */
+:root { --radius: 0; }
+.btn, button.btn, a.btn,
+.pill, .panel, .bot-card, .bot-metric, .bt-metric,
+input, select, textarea, .sym-search, .sym-search input,
+.main-nav a, .side-list .sym, .bot-log, .book-set, .modal,
+.ind-modal, .settings-grid .field input, .settings-grid .field select,
+.trade-card, .wr-pill, .open-pill, .hint-pop, .toast,
+#bt-equity, .bt-hist-del, .btn-mt-toggle, .btn-close-trade,
+.btn-xs, .chart-panel, .bot-side-panel, .bot-chart-panel {
+  border-radius: 0 !important;
+}
+::-webkit-scrollbar-track,
+*::-webkit-scrollbar-track,
+::-webkit-scrollbar-thumb,
+*::-webkit-scrollbar-thumb {
+  border-radius: 0 !important;
+  box-shadow: none;
+}
+
+/* Блок Запуск/Стоп: статус рядом с кнопками, активна только нужная */
+.bot-run {
+  display: inline-flex;
+  align-items: stretch;
+  gap: 0;
+  border: 1px solid var(--line);
+  background: #0f141b;
+  min-height: 36px;
+}
+.bot-run-state {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  padding: 0 12px;
+  font-size: 0.78rem;
+  font-weight: 700;
+  letter-spacing: 0.02em;
+  text-transform: uppercase;
+  color: var(--muted);
+  border-right: 1px solid var(--line);
+  white-space: nowrap;
+  min-width: 8.5rem;
+}
+.bot-run-state::before {
+  content: "";
+  width: 8px;
+  height: 8px;
+  background: #64748b;
+  flex-shrink: 0;
+}
+.bot-run[data-state="running"] .bot-run-state {
+  color: #bbf7d0;
+  background: #14532d;
+}
+.bot-run[data-state="running"] .bot-run-state::before {
+  background: #4ade80;
+  box-shadow: 0 0 0 3px rgba(74, 222, 128, 0.25);
+}
+.bot-run[data-state="stopped"] .bot-run-state {
+  color: #cbd5e1;
+  background: #1e293b;
+}
+.bot-run[data-state="error"] .bot-run-state {
+  color: #fecaca;
+  background: #7f1d1d;
+}
+.bot-run[data-state="error"] .bot-run-state::before {
+  background: #f87171;
+}
+.bot-run .btn {
+  border-radius: 0 !important;
+  border: 0;
+  min-width: 5.5rem;
+}
+.bot-run .bot-run-start {
+  background: #15803d;
+  color: #ecfdf5;
+}
+.bot-run .bot-run-start:hover:not(:disabled) { background: #16a34a; }
+.bot-run .bot-run-stop {
+  background: #7f1d1d;
+  color: #fecaca;
+}
+.bot-run .bot-run-stop:hover:not(:disabled) { background: #991b1b; }
+.bot-run .btn:disabled {
+  opacity: 0.35;
+  cursor: not-allowed;
+  filter: grayscale(0.35);
+}
+.bot-run[data-state="running"] .bot-run-start { display: none; }
+.bot-run[data-state="stopped"] .bot-run-stop,
+.bot-run[data-state="error"] .bot-run-stop { /* стоп виден и при ошибке */ }
+.bot-run[data-state="stopped"] .bot-run-stop:disabled {
+  display: none;
+}
+
+/* Режим исполнения: цвет говорит громче текста */
+.mode-pill { font-weight: 650; letter-spacing: 0.02em; }
+.mode-pill.mode-dry_run { background: #334155; color: #cbd5e1; }
+.mode-pill.mode-demo { background: #1e3a5f; color: #93c5fd; }
+.mode-pill.mode-live {
+  background: #7f1d1d;
+  color: #fecaca;
+  box-shadow: inset 0 0 0 1px #ef4444;
+}
+
+/* Краткий срез круга в шапке бота */
+.bot-vitals {
+  font-size: 0.78rem;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+  max-width: 22rem;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+/* Меню «⋯» — второстепенные ссылки */
+.bot-more { position: relative; display: inline-flex; }
+.bot-more-btn {
+  min-width: 2.25rem;
+  padding-left: 10px;
+  padding-right: 10px;
+  font-size: 1.15rem;
+  line-height: 1;
+  letter-spacing: 0.05em;
+}
+.bot-more-menu {
+  position: absolute;
+  right: 0;
+  top: calc(100% + 4px);
+  z-index: 40;
+  min-width: 11rem;
+  display: flex;
+  flex-direction: column;
+  background: #12171e;
+  border: 1px solid var(--line);
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.45);
+}
+.bot-more-menu[hidden] { display: none !important; }
+.bot-more-menu a {
+  display: block;
+  padding: 10px 14px;
+  color: var(--text);
+  text-decoration: none;
+  border-bottom: 1px solid var(--line);
+  white-space: nowrap;
+}
+.bot-more-menu a:last-child { border-bottom: 0; }
+.bot-more-menu a:hover { background: #1a2330; color: var(--accent); }
+
+.bot-header-actions { gap: 8px; }
+.bot-card .bot-run { flex-shrink: 0; }
+.bot-card .bot-more { flex-shrink: 0; margin-left: 4px; }

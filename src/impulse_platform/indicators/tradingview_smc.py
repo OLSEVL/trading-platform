@@ -77,7 +77,8 @@ def _calc_ut_bot(
                     "position": "belowBar",
                     "color": "#26a69a",
                     "shape": "arrowUp",
-                    "text": "Buy",
+                    "text": "UT Buy",
+                    "price": float(c[i]),
                 }
             )
         elif sell:
@@ -87,7 +88,8 @@ def _calc_ut_bot(
                     "position": "aboveBar",
                     "color": "#ef5350",
                     "shape": "arrowDown",
-                    "text": "Sell",
+                    "text": "UT Sell",
+                    "price": float(c[i]),
                 }
             )
 
@@ -314,6 +316,9 @@ def _calc_fvg(
                 "bull": z["bull"],
                 "mitigated": z["mitigated"],
                 "color": z["color"],
+                # Подпись типа для UI-оверлея (FVG bull/bear)
+                "kind": "fvg_bull" if z["bull"] else "fvg_bear",
+                "label": "FVG▲" if z["bull"] else "FVG▼",
             }
             for z in zones
         ],
@@ -437,6 +442,9 @@ def _calc_order_blocks(
                 "avg": z["avg"],
                 "color": z["color"],
                 "border": z["border"],
+                # Подпись типа для UI-оверлея (Order Block)
+                "kind": "ob_bull" if z["bull"] else "ob_bear",
+                "label": "OB▲" if z["bull"] else "OB▼",
             }
             for z in out_zones
         ],
@@ -801,6 +809,9 @@ def calc_smc_flow(candles: list[Candle], **params: Any) -> dict[str, Any]:
     }
 
 
+from impulse_platform.indicators.price_action_dgt import calc_price_action_dgt
+
 TV_CALC = {
     "smc_flow": calc_smc_flow,
+    "price_action_dgt": calc_price_action_dgt,
 }

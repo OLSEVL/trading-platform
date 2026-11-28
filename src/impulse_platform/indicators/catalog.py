@@ -8,6 +8,7 @@ from typing import Any, Callable
 
 from impulse_platform.indicators.indicator_help import summary_for
 from impulse_platform.indicators.osengine_full import INCLUDE_CALC, OSE_FULL_CALC, SCRIPT_CALC
+from impulse_platform.indicators.price_action_dgt import PA_DGT_ID, PA_DGT_TITLE
 from impulse_platform.indicators.smc_flow_schema import SMC_FLOW_ID, SMC_FLOW_PARAMS, SMC_FLOW_TITLE
 from impulse_platform.indicators.tradingview_smc import TV_CALC
 
@@ -69,9 +70,20 @@ _INCLUDE_TITLES: list[tuple[str, str, str]] = [
     ("williams_range", "WilliamsRange", "sub"),
 ]
 
-# TV SMC — только цельный SMC Flow (scripts.txt). Отдельных ut_bot/hull/fvg/ob/3br больше нет.
+# TV: SMC Flow + Price Action DGT (S&R).
 _TV_TITLES: list[tuple[str, str, str]] = [
     (SMC_FLOW_ID, SMC_FLOW_TITLE, "main"),
+    (PA_DGT_ID, PA_DGT_TITLE, "main"),
+]
+
+# Простая схема параметров DGT для модалки настроек
+_DGT_PARAMS: list[dict[str, Any]] = [
+    {"name": "sr_source", "label": "S&R Source", "type": "string", "default": "volume", "options": ["volume", "price"]},
+    {"name": "sr_fixed_lookback_bars", "label": "S&R Lookback", "type": "int", "default": 360},
+    {"name": "volume_sma_length", "label": "Volume SMA", "type": "int", "default": 89},
+    {"name": "v_spike_threshold", "label": "Volume Spike ×", "type": "float", "default": 4.669},
+    {"name": "vp_fixed_lookback_bars", "label": "VP Lookback", "type": "int", "default": 360},
+    {"name": "vp_profile_levels", "label": "VP Levels", "type": "int", "default": 100},
 ]
 
 # Подписи параметров как в OsEngine (LabelIndicatorPeriod и т.п.)
@@ -310,19 +322,23 @@ def _build_catalog() -> list[dict[str, Any]]:
         )
     for iid, title, pane in _TV_TITLES:
         catalog_id = f"tv:{iid}"
+        if iid == SMC_FLOW_ID:
+            tab, group, params, settings_ui = "TV SMC", "TV SMC", list(SMC_FLOW_PARAMS), "tradingview"
+        else:
+            tab, group, params, settings_ui = "TV", "TV", list(_DGT_PARAMS), "osengine"
         items.append(
             {
                 "id": catalog_id,
                 "short_id": iid,
                 "title": title,
-                "tab": "TV SMC",
-                "group": "TV SMC",
+                "tab": tab,
+                "group": group,
                 "pane": pane,
                 "default": False,
                 "available": iid in TV_CALC,
-                "settings_ui": "tradingview",
-                "params": list(SMC_FLOW_PARAMS),
-                "summary": summary_for(catalog_id, iid, title, "TV SMC"),
+                "settings_ui": settings_ui,
+                "params": params,
+                "summary": summary_for(catalog_id, iid, title, tab),
             }
         )
     return items

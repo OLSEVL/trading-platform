@@ -35,10 +35,21 @@ class AppSettings(BaseSettings):
     # Каталог данных на диске (feather-архив рядом, scan_metrics)
     data_dir: str = str(ROOT / "data")
 
-    # Feather-архив свечей (между рестартами и кругами скана)
+    # Feather-архив свечей (между рестартами, кругами скана и бэктестами)
     candles_dir: str = str(ROOT / "data" / "candles")
-    # Сколько баров держим в RAM/feather на символ
+    # Горячее окно в RAM (скан / график). Не раздувать — 800 пар × N баров.
     candles_maxlen: int = 2000
+    # Fallback maxlen, если БД ещё пустая. Живое значение — platform_settings.history_days.
+    candles_archive_maxlen: int = 43200
+
+    # --- OpenRouter (LLM-аналитик) ---
+    # Ключ общий на процесс; модель/таймаут — в bot.settings.llm_analyst.
+    openrouter_api_key: str = ""
+    openrouter_base_url: str = "https://openrouter.ai/api/v1"
+    openrouter_referer: str = ""
+    openrouter_title: str = "Impulse Platform"
+    openrouter_timeout_sec: int = 120
+    openrouter_timeout_sec_max: int = 600
 
     def mysql_configured(self) -> bool:
         """True, если заданы минимум user + database (пароль может быть пустым у сокет-юзера)."""

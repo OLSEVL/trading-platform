@@ -58,6 +58,20 @@
     let lastInterval = null;
     let lastIndMarkers = [];
     let busy = false;
+    // Live: пока reload в полёте — не теряем тик (перезапустим после)
+    let pendingReload = false;
+    let liveTimer = null;
+    let lastLiveBarTime = null;
+    let lastUpsertKey = "";
+    // Throttle пересчёта на формирующейся свече (confirm/новый time — сразу)
+    const LIVE_THROTTLE_MS = 900;
+    // SMC Flow canvas-оверлей: зоны+лейблы, перерисовка на зум/пан
+    let lastSmcPayload = null;
+    let smcHost = null;
+    let smcSubscribed = false;
+    /** true — зоны SMC рисуются в кадре LWC, без отдельного DOM-canvas. */
+    let smcFrameHooked = false;
+    let smcPaintTimer = null;
     let modalEl = null;
     let settingsEl = null;
     let selectedTab = "Include";
@@ -252,6 +266,179 @@
           cs.setMarkers([]);
         } catch (_) { /* ignore */ }
       }
+      lastSmcPayload = null;
+      paintSmcOverlay();
+    }
+
+    /** Host для canvas SMC: поверх #chart, position:relative. */
+    function ensureSmcHost() {
+      const el = getChartEl();
+      if (!el) return null;
+      const st = window.getComputedStyle(el);
+      if (st.position === "static") el.style.position = "relative";
+      smcHost = el;
+      if (!smcSubscribed && chart) {
+        smcSubscribed = true;
+        const frame = global.ImpulseChartFrame;
+        if (frame && typeof frame.onFrame === "function") {
+          // Тот же draw(), что и свечи: зум не оставляет зоны отдельным слоем.
+          smcFrameHooked = true;
+          frame.onFrame(paintSmcIntoFrame);
+        } else {
+          try {
+            chart.timeScale().subscribeVisibleLogicalRangeChange(() => scheduleSmcPaint());
+          } catch (_) { /* ignore */ }
+          try {
+            new ResizeObserver(() => scheduleSmcPaint()).observe(el);
+          } catch (_) { /* ignore */ }
+        }
+      }
+      return smcHost;
+    }
+
+    function scheduleSmcPaint() {
+      if (smcPaintTimer) return;
+      smcPaintTimer = requestAnimationFrame(() => {
+        smcPaintTimer = null;
+        paintSmcOverlay();
+      });
+    }
+
+    /** px на один бар — для масштаба шрифта лейблов при зуме. */
+    function pxPerBar() {
+      try {
+        const ts = chart.timeScale();
+        const range = ts.getVisibleLogicalRange();
+        if (!range) return 8;
+        const bars = Math.max(1, range.to - range.from);
+        const w = (smcHost && smcHost.clientWidth) || 800;
+        return w / bars;
+      } catch (_) {
+        return 8;
+      }
+    }
+
+    /**
+     * SMC в bitmap панели. Координаты берём здесь, в кадре зума,
+     * а не из отложенного rAF по событию диапазона.
+     */
+    function paintSmcIntoFrame(ctx, w, h) {
+      const painter = global.ImpulseSmcFlowOverlay;
+      if (!painter || typeof painter.paintInto !== "function") return;
+      if (!lastSmcPayload || (!lastSmcPayload.areas.length && !lastSmcPayload.labels.length)) return;
+      const cs = getCandleSeries();
+      if (!cs || !chart) return;
+      let bars = 1;
+      try {
+        const range = chart.timeScale().getVisibleLogicalRange();
+        if (range) bars = Math.max(1, range.to - range.from);
+      } catch (_) { /* ignore */ }
+      painter.paintInto(ctx, w, h, { ...lastSmcPayload, px_per_bar: w / bars }, {
+        enabled: true,
+        timeToCoordinate: (t) => {
+          try { return chart.timeScale().timeToCoordinate(t); } catch (_) { return null; }
+        },
+        priceToCoordinate: (p) => {
+          try { return cs.priceToCoordinate(p); } catch (_) { return null; }
+        },
+      });
+    }
+
+    function paintSmcOverlay() {
+      const host = ensureSmcHost();
+      const painter = global.ImpulseSmcFlowOverlay;
+      if (!host || !painter) return;
+      if (smcFrameHooked) {
+        // Убрать прежний DOM-canvas, иначе он останется неподвижным слоем при зуме.
+        const stale = host.querySelector('canvas[data-smc-flow-canvas="1"]');
+        if (stale) stale.remove();
+        if (global.ImpulseChartFrame && global.ImpulseChartFrame.requestUpdate) {
+          global.ImpulseChartFrame.requestUpdate();
+        }
+        return;
+      }
+      if (!lastSmcPayload || !lastSmcPayload.areas.length && !lastSmcPayload.labels.length) {
+        painter.clear(host);
+        return;
+      }
+      const cs = getCandleSeries();
+      if (!cs) {
+        painter.clear(host);
+        return;
+      }
+      const payload = {
+        ...lastSmcPayload,
+        px_per_bar: pxPerBar(),
+      };
+      painter.paint(host, payload, {
+        enabled: true,
+        viewportW: host.clientWidth,
+        viewportH: host.clientHeight,
+        timeToCoordinate: (t) => {
+          try {
+            return chart.timeScale().timeToCoordinate(t);
+          } catch (_) {
+            return null;
+          }
+        },
+        priceToCoordinate: (p) => {
+          try {
+            return cs.priceToCoordinate(p);
+          } catch (_) {
+            return null;
+          }
+        },
+      });
+    }
+
+    /**
+     * Собрать payload оверлея из zones/markers SMC.
+     * Зоны → заливка + label типа; маркеры с price → canvas-лейблы (не LWC text справа).
+     */
+    function buildSmcPayload(zones, markers) {
+      const areas = [];
+      const labels = [];
+      (zones || []).forEach((z) => {
+        if (!z || z.time_start == null || z.price_high == null || z.price_low == null) return;
+        const bull = !!z.bull;
+        const fill =
+          z.color ||
+          (bull ? "rgba(8, 153, 129, 0.22)" : "rgba(242, 54, 69, 0.22)");
+        const kind = z.kind || (z.session ? `session_${z.session}` : bull ? "zone_bull" : "zone_bear");
+        const label =
+          z.label ||
+          (String(kind).startsWith("fvg")
+            ? bull
+              ? "FVG▲"
+              : "FVG▼"
+            : String(kind).startsWith("ob")
+              ? bull
+                ? "OB▲"
+                : "OB▼"
+              : z.session || "Zone");
+        areas.push({
+          time_start: z.time_start,
+          time_end: z.time_end || z.time_start,
+          price_high: z.price_high,
+          price_low: z.price_low,
+          fill,
+          border: z.border || (bull ? "#089981" : "#f23645"),
+          kind,
+          label,
+        });
+      });
+      (markers || []).forEach((m) => {
+        if (!m || m.time == null || m.price == null || !m.text) return;
+        labels.push({
+          time: m.time,
+          price: m.price,
+          text: m.text,
+          color: m.color || "#fff",
+          position: m.position || "aboveBar",
+          background: "rgba(15, 23, 42, 0.78)",
+        });
+      });
+      return { areas, labels, label_size: "normal" };
     }
 
     function addLine(key, data, color, pane) {
@@ -276,6 +463,7 @@
     }
 
     function addZone(key, zone, idx) {
+      // Fallback без canvas-оверлея: две горизонтали (старый путь)
       const t0 = zone.time_start;
       const t1 = zone.time_end || zone.time_start;
       if (!t0 || zone.price_high == null || zone.price_low == null) return;
@@ -318,7 +506,18 @@
       for (const [lk, pts] of Object.entries(lines)) {
         addLine(`${id}:${lk}`, pts, colorFor(id, lk, i++), pane);
       }
-      (item.zones || []).forEach((z, zi) => addZone(id, z, zi));
+      const zones = item.zones || [];
+      // SMC Flow / зоны → canvas (масштабируемые подписи типа FVG/OB)
+      const useOverlay = !!global.ImpulseSmcFlowOverlay && zones.length > 0;
+      if (useOverlay) {
+        const built = buildSmcPayload(zones, []);
+        if (!lastSmcPayload) {
+          lastSmcPayload = { areas: [], labels: [], label_size: "normal" };
+        }
+        lastSmcPayload.areas.push(...built.areas);
+      } else {
+        zones.forEach((z, zi) => addZone(id, z, zi));
+      }
     }
 
     function paramsPayload() {
@@ -332,13 +531,19 @@
     async function reload(symbol, interval) {
       lastSymbol = symbol;
       lastInterval = interval;
-      clearSeries();
       if (!symbol || !active.length) {
+        clearSeries();
         onStatus("ind off");
+        pendingReload = false;
         return;
       }
-      if (busy) return;
+      // Уже идёт расчёт — запомним, что нужен ещё один проход после
+      if (busy) {
+        pendingReload = true;
+        return;
+      }
       busy = true;
+      pendingReload = false;
       const t0 = performance.now();
       try {
         const ids = activeIds();
@@ -346,6 +551,7 @@
           interval: String(interval || "5"),
           limit: "300",
           ids: ids.join(","),
+          // Store уже прогрет REST-историей + live upsert с UI
           refresh: "false",
           params: JSON.stringify(paramsPayload()),
         });
@@ -354,11 +560,36 @@
         );
         if (!res.ok) throw new Error(await res.text());
         const data = await res.json();
+        // Перерисовываем только после успешного ответа — иначе мигание пустым
+        clearSeries();
+        lastSmcPayload = { areas: [], labels: [], label_size: "normal" };
         const markers = [];
         const areaById = Object.fromEntries(active.map((a) => [a.id, a.area]));
         for (const it of data.items || []) {
           paintItem(it, areaById[it.id]);
-          if (Array.isArray(it.markers)) markers.push(...it.markers);
+          if (Array.isArray(it.markers)) {
+            // Текст маркеров — только на canvas (привязка к time+price).
+            // В LWC оставляем shape без text: иначе подпись уезжает вправо от бара.
+            const overlayOn = !!global.ImpulseSmcFlowOverlay;
+            for (const m of it.markers) {
+              if (!m) continue;
+              if (overlayOn && m.price != null && m.text) {
+                lastSmcPayload.labels.push({
+                  time: m.time,
+                  price: m.price,
+                  text: m.text,
+                  color: m.color || "#fff",
+                  position: m.position || "aboveBar",
+                  background: "rgba(15, 23, 42, 0.78)",
+                });
+              }
+              if (m.shape || !overlayOn) {
+                const copy = { ...m };
+                if (overlayOn) delete copy.text; // без текста в LWC
+                markers.push(copy);
+              }
+            }
+          }
         }
         lastIndMarkers = markers;
         const extra = getExtraMarkers() || [];
@@ -366,6 +597,7 @@
         all.sort((a, b) => a.time - b.time);
         const cs = getCandleSeries();
         if (cs) cs.setMarkers(all);
+        paintSmcOverlay();
         const ms = Math.round(performance.now() - t0);
         onStatus(`ind ${data.count || 0} · ${data.calc_ms || "?"}ms · UI ${ms}ms`);
         if (!catalog.length && data.catalog) catalog = data.catalog;
@@ -374,7 +606,63 @@
         onStatus(`ind err: ${e.message || e}`);
       } finally {
         busy = false;
+        // Догнать тик, пришедший во время расчёта
+        if (pendingReload && lastSymbol) {
+          pendingReload = false;
+          reload(lastSymbol, lastInterval).catch(() => {});
+        }
       }
+    }
+
+    /**
+     * Live-бар с Bybit WS: upsert в CandleStore + throttled пересчёт индикаторов.
+     * confirm / смена time бара → сразу; иначе не чаще LIVE_THROTTLE_MS.
+     */
+    function onLiveBar(bar) {
+      if (!bar || !lastSymbol || !active.length) return;
+      const t = Number(bar.time);
+      if (!Number.isFinite(t)) return;
+
+      const isNewBar = lastLiveBarTime != null && t !== lastLiveBarTime;
+      const immediate = !!(bar.confirm || isNewBar);
+      lastLiveBarTime = t;
+
+      const upsertBody = {
+        interval: String(lastInterval || "1"),
+        time: t,
+        open: Number(bar.open),
+        high: Number(bar.high),
+        low: Number(bar.low),
+        close: Number(bar.close),
+        volume: Number(bar.volume || 0),
+      };
+      const upsertKey = `${upsertBody.time}:${upsertBody.close}:${upsertBody.high}:${upsertBody.low}`;
+
+      const run = () => {
+        liveTimer = null;
+        // Не долбим upsert одинаковым тиком
+        const doUpsert = upsertKey !== lastUpsertKey;
+        lastUpsertKey = upsertKey;
+        const upsertP = doUpsert
+          ? fetch(`/api/market/candles/${encodeURIComponent(lastSymbol)}/upsert`, {
+              method: "POST",
+              headers: { "Content-Type": "application/json" },
+              body: JSON.stringify(upsertBody),
+            }).catch(() => null)
+          : Promise.resolve(null);
+        upsertP.then(() => reload(lastSymbol, lastInterval)).catch(() => {});
+      };
+
+      if (immediate) {
+        if (liveTimer) {
+          clearTimeout(liveTimer);
+          liveTimer = null;
+        }
+        run();
+        return;
+      }
+      if (liveTimer) return; // уже запланирован пересчёт
+      liveTimer = setTimeout(run, LIVE_THROTTLE_MS);
     }
 
     async function ensureCatalog() {
@@ -933,6 +1221,8 @@
       all.sort((a, b) => a.time - b.time);
       const cs = getCandleSeries();
       if (cs) cs.setMarkers(all);
+      // Зум/маркеры сделок не должны сбивать SMC-лейблы — перерисовать оверлей
+      scheduleSmcPaint();
       return all;
     }
 
@@ -947,6 +1237,8 @@
       openSettings,
       closeModal,
       reload,
+      /** Подписка на live-свечу: upsert + пересчёт (throttle / confirm). */
+      onLiveBar,
       clear: clearSeries,
       getActive: activeIds,
       ensureCatalog,

@@ -96,6 +96,7 @@ def calc_mxwll_structure(
                         "color": bear_c,
                         "shape": "arrowDown",
                         "text": txt,
+                        "price": float(big_up[i]),
                     }
                 )
             upaxis = big_up[i]
@@ -113,6 +114,7 @@ def calc_mxwll_structure(
                         "color": bull_c,
                         "shape": "arrowUp",
                         "text": txt,
+                        "price": float(big_dn[i]),
                     }
                 )
             dnaxis = big_dn[i]
@@ -131,6 +133,7 @@ def calc_mxwll_structure(
                             "color": bull_c,
                             "shape": "circle",
                             "text": label,
+                            "price": float(upaxis),
                         }
                     )
                     if last_ext_up_i >= 0:
@@ -147,6 +150,7 @@ def calc_mxwll_structure(
                             "color": bear_c,
                             "shape": "circle",
                             "text": label,
+                            "price": float(dnaxis),
                         }
                     )
                     if last_ext_dn_i >= 0:
@@ -173,6 +177,7 @@ def calc_mxwll_structure(
                             "color": bull_c,
                             "shape": "circle",
                             "text": label,
+                            "price": float(up_s),
                         }
                     )
                     lines[f"ibos_up_{i}"] = _level_line(ts, up_s_i, i, up_s)
@@ -187,6 +192,7 @@ def calc_mxwll_structure(
                             "color": bear_c,
                             "shape": "circle",
                             "text": label,
+                            "price": float(dn_s),
                         }
                     )
                     lines[f"ibos_dn_{i}"] = _level_line(ts, dn_s_i, i, dn_s)
@@ -360,6 +366,8 @@ def calc_sessions(
                 "bull": cur != "NY",
                 "border": colors[cur],
                 "session": cur,
+                "kind": f"session_{cur.lower()}",
+                "label": cur,  # NY / Asia / London
             }
         )
 

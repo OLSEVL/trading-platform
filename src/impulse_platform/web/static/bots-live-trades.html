@@ -1,0 +1,92 @@
+<!DOCTYPE html>
+<!-- Лента сделок — /bots/live-trades (порт platform). -->
+<html lang="ru">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Лента сделок · Trading</title>
+  <link rel="stylesheet" href="/static/app.css?v=ui-flat2" />
+</head>
+<body class="page-live-trades">
+  <header class="top">
+    <div class="row">
+      <nav id="main-nav" class="main-nav"></nav>
+      <span class="brand-sep">/</span>
+      <div class="brand">Лента сделок</div>
+    </div>
+    <div class="row">
+      <a class="btn secondary" href="/bots/trades">История сделок</a>
+      <a class="btn secondary" href="/bots">← К ботам</a>
+      <a class="btn secondary" href="/bots/analytics">Аналитика</a>
+    </div>
+  </header>
+
+  <main class="wrap live-trades-page">
+    <div class="row between live-trades-head">
+      <h1>Лента сделок <span class="muted" id="live-window">(последние 2 часа)</span></h1>
+      <div class="muted" id="live-meta">Обновление: —</div>
+    </div>
+    <p class="page-lead">
+      Окно 2 часа · poll 1с · фильтр «Бот» только по этому окну.
+      Вся история и фильтр по боту на всю БД — в
+      <a href="/bots/trades">Истории сделок</a>.
+    </p>
+
+    <!-- Панель: фильтр по боту + сортировка (клиент, без доп. запросов к API). -->
+    <section class="panel live-trades-toolbar analytics-toolbar" aria-label="Сортировка и фильтр ленты">
+      <label class="field inline">
+        <span class="field-label">Бот</span>
+        <select id="f-bot" title="Показать сделки выбранного бота">
+          <option value="">Все боты</option>
+        </select>
+      </label>
+      <label class="field inline">
+        <span class="field-label">Сортировка</span>
+        <select id="f-sort" title="Порядок строк в таблице">
+          <option value="time">По времени (новые сверху)</option>
+          <option value="bot">По боту (A→Я)</option>
+          <option value="bot_desc">По боту (Я→A)</option>
+        </select>
+      </label>
+      <span class="muted analytics-axis-hint" id="live-sort-hint">Группировка по имени бота, внутри — по времени входа.</span>
+    </section>
+
+    <section class="panel live-trades-table-wrap">
+      <div class="overflow-x">
+        <table class="live-trades-table" id="live-tbl">
+          <thead>
+            <tr>
+              <th>ID</th>
+              <!-- Клик по «Бот» — быстрый цикл сортировки time → bot → bot_desc. -->
+              <th>
+                <button type="button" class="live-th-sort" id="th-sort-bot" title="Сортировать по боту">
+                  Бот <span class="live-sort-ind" id="th-sort-bot-ind" aria-hidden="true"></span>
+                </button>
+              </th>
+              <th>Пара</th>
+              <th>Сторона</th>
+              <th>Режим</th>
+              <th>Вход</th>
+              <th>Qty</th>
+              <th>Время входа</th>
+              <th>Выход</th>
+              <th>Закрыта</th>
+              <th>Статус</th>
+              <th>Результат</th>
+              <th>PnL</th>
+              <th>Причина</th>
+              <th></th>
+            </tr>
+          </thead>
+          <tbody id="live-trades-body">
+            <tr><td colspan="15" class="live-empty">Загрузка…</td></tr>
+          </tbody>
+        </table>
+      </div>
+    </section>
+  </main>
+
+  <script src="/static/nav.js?v=nav7"></script>
+  <script src="/static/bots-live-trades.js?v=live3"></script>
+</body>
+</html>
