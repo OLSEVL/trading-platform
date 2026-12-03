@@ -683,8 +683,9 @@
     });
   }
 
-  /** LVL-зоны последнего сигнала по символу — горизонтальные price lines. */
+  /** LVL-зоны сигнала + chart_levels из последнего LLM-анализа. */
   let lvlPriceLines = [];
+  let lastChartLevels = null; // кэш ответа /llm/logs/latest для текущего символа
   function clearLvlZones() {
     if (!candleSeries) return;
     lvlPriceLines.forEach((pl) => {
@@ -696,40 +697,86 @@
     });
     lvlPriceLines = [];
   }
+  function _pushPriceLine(price, color, title, dashed) {
+    if (!candleSeries || !Number.isFinite(price)) return;
+    lvlPriceLines.push(
+      candleSeries.createPriceLine({
+        price,
+        color,
+        lineWidth: dashed ? 1 : 2,
+        lineStyle: dashed ? 2 : 0,
+        axisLabelVisible: true,
+        title: title || "",
+      })
+    );
+  }
   function applyLvlZones(symbol) {
     clearLvlZones();
     if (!candleSeries || !bot) return;
+    // 1) Классические LVL-зоны HIT-сигнала
     const sig = [...(bot.recent_signals || [])]
       .reverse()
       .find((s) => s.symbol === symbol && (s.lvl_zones || []).length);
-    if (!sig) return;
-    (sig.lvl_zones || []).forEach((z) => {
-      const zmin = Number(z.zone_min ?? z.min);
-      const zmax = Number(z.zone_max ?? z.max);
-      const label = (z.label || z.tf || "LVL").toString();
-      if (!Number.isFinite(zmin) || !Number.isFinite(zmax)) return;
-      const color = "#3d9cf0";
-      lvlPriceLines.push(
-        candleSeries.createPriceLine({
-          price: zmin,
-          color,
-          lineWidth: 1,
-          lineStyle: 2,
-          axisLabelVisible: true,
-          title: `${label} lo`,
-        })
-      );
-      lvlPriceLines.push(
-        candleSeries.createPriceLine({
-          price: zmax,
-          color,
-          lineWidth: 1,
-          lineStyle: 2,
-          axisLabelVisible: true,
-          title: `${label} hi`,
-        })
-      );
+    if (sig) {
+      (sig.lvl_zones || []).forEach((z) => {
+        const zmin = Number(z.zone_min ?? z.min);
+        const zmax = Number(z.zone_max ?? z.max);
+        const label = (z.label || z.tf || "LVL").toString();
+        if (!Number.isFinite(zmin) || !Number.isFinite(zmax)) return;
+        _pushPriceLine(zmin, "#3d9cf0", `${label} lo`, true);
+        _pushPriceLine(zmax, "#3d9cf0", `${label} hi`, true);
+      });
+    }
+    // 2) Уровни LLM chart_levels (если уже подтянуты для этого символа)
+    applyChartLevelsOverlay(lastChartLevels);
+  }
+  /** Отрисовать levels/zones/entry из ответа модели на LWC. */
+  function applyChartLevelsOverlay(levelsPayload) {
+    if (!candleSeries || !levelsPayload) return;
+    const levels = levelsPayload.levels || [];
+    const zones = levelsPayload.zones || [];
+    const entry = levelsPayload.entry;
+    zones.forEach((z) => {
+      const hi = Number(z.price_high);
+      const lo = Number(z.price_low);
+      const label = (z.label || z.timeframe || "zone").toString();
+      if (!Number.isFinite(hi) || !Number.isFinite(lo)) return;
+      _pushPriceLine(hi, "#3d9cf0", `${label} hi`, true);
+      _pushPriceLine(lo, "#3d9cf0", `${label} lo`, true);
     });
+    levels.forEach((lvl) => {
+      const price = Number(lvl.price);
+      if (!Number.isFinite(price)) return;
+      const kind = String(lvl.kind || "").toLowerCase();
+      let color = "#f0b90b";
+      if (kind === "support" || kind === "range_low") color = "#3d9cf0";
+      if (kind === "resistance" || kind === "range_high") color = "#f6465d";
+      if (kind === "entry") color = "#0ecb81";
+      const dashed = String(lvl.style || "").toLowerCase() === "dashed";
+      _pushPriceLine(price, color, (lvl.label || kind || "lvl").toString().slice(0, 24), dashed);
+    });
+    if (entry && Number.isFinite(Number(entry.price))) {
+      const side = String(entry.side || "").toLowerCase();
+      const color = side === "short" ? "#f6465d" : "#0ecb81";
+      _pushPriceLine(Number(entry.price), color, (entry.label || "Вход").toString().slice(0, 24), false);
+    }
+  }
+  /** Подтянуть последний LLM-лог с chart_levels для символа (неблокирующе). */
+  async function fetchChartLevelsForSymbol(symbol) {
+    lastChartLevels = null;
+    if (!botId || !symbol) return;
+    try {
+      const res = await api(
+        `/api/bots/${botId}/llm/logs/latest?instrument=${encodeURIComponent(symbol)}`
+      );
+      const logRow = res && res.log;
+      if (logRow && logRow.chart_levels) {
+        lastChartLevels = logRow.chart_levels;
+        applyLvlZones(symbol);
+      }
+    } catch (_) {
+      /* нет логов / не llm_analyst — молча */
+    }
   }
 
   /**
@@ -792,6 +839,8 @@
       candleSeries.setMarkers(markers);
     }
     applyLvlZones(symbol);
+    // LLM chart_levels — асинхронно, не блокирует отрисовку маркеров
+    fetchChartLevelsForSymbol(symbol);
     syncTradeOverlay();
     revealAroundTime(focusTs, markers);
     return markers;
@@ -1447,6 +1496,8 @@
     focusedTradeId = tradeId || null;
     if (bot) bot.selected_symbol = want;
     markSymbolActive(want);
+    // На мобилке после выбора пары сразу открываем график (не оставляем на вкладке «Пары»).
+    setMobilePane("chart");
     // Клик по списку без времени сигнала не должен тащить ?focus= предыдущей пары.
     const hasFocus = focusTs != null && Number.isFinite(Number(focusTs)) && Number(focusTs) > 0;
     const focus = hasFocus ? Math.floor(Number(focusTs)) : null;
@@ -1469,6 +1520,79 @@
     } catch (e) {
       if (gen === selectGen) alert(e.message);
     }
+  }
+
+  /**
+   * Мобильные вкладки Пары|График|Стакан|Сигналы (≤1100px).
+   * body.bot-m-mode + data-mobile-pane на .bot-layout.
+   */
+  function setMobilePane(pane) {
+    const layout = $("bot-layout");
+    const tabs = $("bot-mobile-tabs");
+    if (!layout) return;
+    const want = ["pairs", "chart", "book", "signals"].includes(pane) ? pane : "chart";
+    layout.dataset.mobilePane = want;
+    if (tabs) {
+      tabs.querySelectorAll(".bot-m-tab").forEach((btn) => {
+        const on = btn.getAttribute("data-pane") === want;
+        btn.classList.toggle("is-active", on);
+        btn.setAttribute("aria-pressed", on ? "true" : "false");
+      });
+    }
+    // После показа панели, скрытой display:none, пересчитать размеры
+    requestAnimationFrame(() => {
+      try {
+        if (want === "chart" && chart && typeof chart.applyOptions === "function") {
+          const host = $("chart");
+          if (host) {
+            chart.applyOptions({
+              width: host.clientWidth,
+              height: Math.max(120, host.clientHeight),
+            });
+          }
+        }
+        // Стакан: пересобрать DOM под новую ширину (был 168px в ms-full)
+        if (want === "book" && liveBook && typeof liveBook.reprice === "function") {
+          liveBook.reprice();
+        }
+        window.dispatchEvent(new Event("resize"));
+      } catch (_) {
+        /* ignore */
+      }
+    });
+  }
+
+  function syncMobileMode() {
+    const mql = window.matchMedia("(max-width: 1100px)");
+    const on = !!mql.matches;
+    document.body.classList.toggle("bot-m-mode", on);
+    const tabs = $("bot-mobile-tabs");
+    if (tabs) {
+      if (on) tabs.removeAttribute("hidden");
+      else tabs.setAttribute("hidden", "");
+    }
+    if (on) {
+      const cur = ($("bot-layout") && $("bot-layout").dataset.mobilePane) || "chart";
+      setMobilePane(cur);
+    } else if ($("bot-layout")) {
+      // Десктоп: все колонки видны, data-атрибут не мешает
+      $("bot-layout").dataset.mobilePane = "chart";
+    }
+  }
+
+  function wireMobileTabs() {
+    const tabs = $("bot-mobile-tabs");
+    if (tabs) {
+      tabs.addEventListener("click", (ev) => {
+        const btn = ev.target && ev.target.closest && ev.target.closest(".bot-m-tab");
+        if (!btn) return;
+        setMobilePane(btn.getAttribute("data-pane") || "chart");
+      });
+    }
+    syncMobileMode();
+    const mql = window.matchMedia("(max-width: 1100px)");
+    if (mql.addEventListener) mql.addEventListener("change", syncMobileMode);
+    else if (mql.addListener) mql.addListener(syncMobileMode);
   }
 
   // Лог скана вынесен на /bots/{id}/log — здесь только события/позиции и лёгкий poll статуса.
@@ -1534,17 +1658,29 @@
     refreshPositions().catch(() => {});
   }
 
+  async function doRefreshUniverse() {
+    bot = await api(`/api/bots/${botId}/refresh-universe`, { method: "POST" });
+    fillHeader(bot);
+    renderSymbols(bot);
+    await refreshTickers();
+    if (bot.selected_symbol) await loadChart(bot.selected_symbol);
+  }
   $("btn-universe").onclick = async () => {
     try {
-      bot = await api(`/api/bots/${botId}/refresh-universe`, { method: "POST" });
-      fillHeader(bot);
-      renderSymbols(bot);
-      await refreshTickers();
-      if (bot.selected_symbol) await loadChart(bot.selected_symbol);
+      await doRefreshUniverse();
     } catch (e) {
       alert(e.message);
     }
   };
+  if ($("btn-universe-more")) {
+    $("btn-universe-more").onclick = async () => {
+      try {
+        await doRefreshUniverse();
+      } catch (e) {
+        alert(e.message);
+      }
+    };
+  }
 
   // Фильтр + Обновить — как на главной (/)
   $("sym-filter").oninput = () => {
@@ -1572,22 +1708,34 @@
   if ($("btn-mt-buy")) $("btn-mt-buy").onclick = () => manualTrade("buy");
   if ($("btn-mt-sell")) $("btn-mt-sell").onclick = () => manualTrade("sell");
 
+  async function doScanOnce() {
+    const out = await api(`/api/bots/${botId}/scan-once`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({}),
+    });
+    bot = out.bot;
+    fillHeader(bot);
+    renderSignals(bot);
+    if (bot.selected_symbol) await loadChart(bot.selected_symbol);
+    await pollStatus();
+  }
   $("btn-scan").onclick = async () => {
     try {
-      const out = await api(`/api/bots/${botId}/scan-once`, {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({}),
-      });
-      bot = out.bot;
-      fillHeader(bot);
-      renderSignals(bot);
-      if (bot.selected_symbol) await loadChart(bot.selected_symbol);
-      await pollStatus();
+      await doScanOnce();
     } catch (e) {
       alert(e.message);
     }
   };
+  if ($("btn-scan-more")) {
+    $("btn-scan-more").onclick = async () => {
+      try {
+        await doScanOnce();
+      } catch (e) {
+        alert(e.message);
+      }
+    };
+  }
 
   // Start: поднимает фоновый scanner (раньше только status=running).
   $("btn-start").onclick = async () => {
@@ -1650,6 +1798,9 @@
   if (window.ImpulseTradeOverlay && window.ImpulseTradeOverlay.wireDisplaySettings) {
     window.ImpulseTradeOverlay.wireDisplaySettings();
   }
+
+  // Мобильные вкладки до первой загрузки — чтобы layout не мигал стопкой
+  wireMobileTabs();
 
   refreshBot()
     .then(() => startLogPolling())

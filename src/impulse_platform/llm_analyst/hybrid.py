@@ -3,10 +3,10 @@
 from __future__ import annotations
 
 import logging
-import threading
 from typing import Any
 
 from impulse_platform.domain import BotRecord, BotSignal, ImpulseSignal, LlmAnalystSettings
+from impulse_platform.llm_analyst import jobs as llm_jobs
 
 log = logging.getLogger(__name__)
 
@@ -149,19 +149,16 @@ def maybe_dispatch_hybrid(
         return
 
     for analyst in targets:
-        threading.Thread(
-            target=_run_one_hybrid,
-            kwargs={
-                "repo": repo,
-                "scanner": scanner,
-                "analyst": analyst,
-                "symbol": symbol,
-                "hybrid_source": payload,
-                "candles": candles,
-            },
-            name=f"hybrid-llm-{analyst.id}-{symbol}",
-            daemon=True,
-        ).start()
+        # Общая очередь llm_analyst (не daemon-thread на каждый HIT)
+        llm_jobs.submit(
+            _run_one_hybrid,
+            repo=repo,
+            scanner=scanner,
+            analyst=analyst,
+            symbol=symbol,
+            hybrid_source=payload,
+            candles=candles,
+        )
 
 
 def _run_one_hybrid(
@@ -173,6 +170,7 @@ def _run_one_hybrid(
     hybrid_source: dict[str, Any],
     candles: list[dict[str, Any]] | None,
 ) -> None:
+    from impulse_platform.llm_analyst.chart_png import render_analyst_chart_png
     from impulse_platform.llm_analyst.service import LlmAnalyzeRequest, analyze_symbol_llm
     from impulse_platform.llm_analyst.telegram_btn import inline_keyboard_for_self
     from impulse_platform.notify.telegram import TelegramNotifier
@@ -187,6 +185,7 @@ def _run_one_hybrid(
                 hybrid_source_signal=hybrid_source,
                 m1_candles=candles,
                 scanner=scanner,
+                repo=repo,
             )
         )
     except Exception as exc:  # noqa: BLE001
@@ -223,19 +222,44 @@ def _run_one_hybrid(
     if not tg.enabled:
         return
 
-    llm_side = extract_recommendation_side(text) or "?"
+    llm_side = extract_recommendation_side(text) or str(result.get("side") or "?")
     header = (
         f"🔀 <b>Гибридный анализ {symbol}</b>\n"
         f"LLM: {llm_side.upper()} · Source: {hybrid_source.get('source_bot_name')} "
         f"→ {source_side}\n\n"
     )
     body = _escape(text)
+    caption = header + body
     markup = (
         inline_keyboard_for_self(analyst.id, symbol)
         if cfg.telegram_llm_button_enabled
         else None
     )
-    tg.broadcast_message(header + body, reply_markup=markup)
+
+    # PNG с уровнями, если включено
+    if bool(getattr(cfg, "telegram_send_chart", True)):
+        png = render_analyst_chart_png(
+            symbol,
+            result.get("_candles_for_chart") or candles or [],
+            result.get("chart_levels") if isinstance(result.get("chart_levels"), dict) else {},
+            title_suffix=str(llm_side).upper(),
+        )
+        if png:
+            # broadcast_photo — через recipients; фолбэк на текст
+            try:
+                tg.broadcast_photo(png, caption[:200] if len(caption) > 1024 else caption)
+                if len(caption) > 1024:
+                    tg.broadcast_message(caption, reply_markup=markup)
+                elif markup:
+                    tg.broadcast_message("Повторить анализ:", reply_markup=markup)
+                scanner.log(
+                    analyst.id, f"hybrid {symbol}: PNG+TG ({llm_side})", "info"
+                )
+                return
+            except Exception as exc:  # noqa: BLE001
+                log.warning("hybrid png broadcast failed: %s", exc)
+
+    tg.broadcast_message(caption, reply_markup=markup)
     try:
         scanner.log(analyst.id, f"hybrid {symbol}: отправлено в Telegram ({llm_side})", "info")
     except Exception:  # noqa: BLE001

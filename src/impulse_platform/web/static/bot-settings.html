@@ -3,9 +3,9 @@
 <html lang="ru">
 <head>
   <meta charset="utf-8" />
-  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
   <title>Настройки бота · Trading</title>
-  <link rel="stylesheet" href="/static/app.css?v=ui-flat2" />
+  <link rel="stylesheet" href="/static/app.css?v=llm-ind-check1" />
 </head>
 <body class="page-bot-settings">
   <header class="top">
@@ -302,8 +302,10 @@
           <div class="settings-grid">
             <label class="field field-span">
               <span class="field-label">Модель OpenRouter</span>
-              <input type="text" id="f-llm-model" list="llm-model-list" placeholder="openai/gpt-4.1-mini" autocomplete="off" />
-              <datalist id="llm-model-list"></datalist>
+              <!-- Как на старой platform: select с name — id · in/out $/M -->
+              <select id="f-llm-model" required>
+                <option value="openai/gpt-5.4-nano">Загрузка каталога…</option>
+              </select>
               <span class="hint" data-hint="llm_model"></span>
             </label>
             <label class="field">
@@ -344,11 +346,21 @@
                 <input type="number" id="f-llm-h1" min="10" max="200" title="H1" style="width:5rem" />
               </div>
             </label>
-            <label class="field field-span">
-              <span class="field-label">Индикаторы в промпт (через запятую)</span>
-              <input type="text" id="f-llm-indicators" placeholder="tv:smc_flow, include:rsi" />
+            <div class="field field-span llm-ind-field">
+              <span class="field-label">Индикаторы в промпт</span>
+              <!-- Чекбоксы из /api/market/indicators/catalog вместо ручного ввода id -->
+              <div class="llm-ind-picker" id="llm-ind-picker">
+                <div class="llm-ind-toolbar">
+                  <input type="search" id="f-llm-ind-search" placeholder="Поиск: rsi, smc, atr…" autocomplete="off" />
+                  <span class="muted" id="f-llm-ind-count">0 выбрано</span>
+                  <button type="button" class="btn secondary" id="btn-llm-ind-clear" title="Снять все галочки">Сбросить</button>
+                </div>
+                <div class="llm-ind-list" id="f-llm-ind-list" aria-label="Каталог индикаторов">
+                  <span class="muted">Загрузка каталога…</span>
+                </div>
+              </div>
               <span class="hint" data-hint="llm_indicator_ids"></span>
-            </label>
+            </div>
             <label class="field field-span">
               <span class="field-label">Вопрос по умолчанию (кнопка / API)</span>
               <input type="text" id="f-llm-question" />
@@ -363,7 +375,10 @@
             </label>
             <label class="field">
               <span class="field-label">Source bot id</span>
-              <input type="text" id="f-llm-hybrid-src" placeholder="8 символов id бота" maxlength="16" />
+              <!-- Как модель OpenRouter: выпадающий список вместо ручного UUID (HIT source → гибрид) -->
+              <select id="f-llm-hybrid-src">
+                <option value="">— не выбран —</option>
+              </select>
               <span class="hint" data-hint="llm_hybrid_source"></span>
             </label>
             <label class="field">
@@ -381,6 +396,40 @@
                 <option value="0">выкл</option>
               </select>
             </label>
+            <label class="field">
+              <span class="field-label">Пропуск вопроса</span>
+              <select id="f-llm-skip-q">
+                <option value="0">нет — спросить после выбора пары</option>
+                <option value="1">да — сразу анализ</option>
+              </select>
+              <span class="hint">Как telegram_skip_user_question на старой platform.</span>
+            </label>
+            <label class="field">
+              <span class="field-label">Пар в меню Telegram</span>
+              <input type="number" id="f-llm-menu-n" min="10" max="90" step="1" />
+              <span class="hint">Потолок кнопок. Непустой Universe whitelist перекрывает top-N.</span>
+            </label>
+            <label class="field">
+              <span class="field-label">chart_levels в ответ</span>
+              <select id="f-llm-levels">
+                <option value="1">да — PNG + оверлей UI</option>
+                <option value="0">нет</option>
+              </select>
+            </label>
+            <label class="field">
+              <span class="field-label">PNG в Telegram</span>
+              <select id="f-llm-tg-chart">
+                <option value="1">да — свечи + уровни</option>
+                <option value="0">нет — только текст</option>
+              </select>
+            </label>
+            <label class="field">
+              <span class="field-label">Логи LLM (MySQL)</span>
+              <select id="f-llm-logs">
+                <option value="1">да — bot_llm_logs</option>
+                <option value="0">нет</option>
+              </select>
+            </label>
             <label class="field field-span">
               <span class="field-label">System prompt (пусто = дефолт)</span>
               <textarea id="f-llm-system" rows="6" placeholder="Оставьте пустым для встроенного промпта long/short"></textarea>
@@ -393,6 +442,14 @@
                 <span class="muted" id="llm-analyze-msg"></span>
               </div>
               <pre class="muted" id="llm-analyze-out" style="white-space:pre-wrap;max-height:16rem;overflow:auto;margin-top:8px"></pre>
+            </div>
+            <div class="field field-span">
+              <span class="field-label">История LLM (bot_llm_logs)</span>
+              <div class="row" style="gap:8px;flex-wrap:wrap;align-items:center">
+                <button type="button" class="btn secondary" id="btn-llm-logs">Обновить логи</button>
+                <span class="muted" id="llm-logs-msg"></span>
+              </div>
+              <pre class="muted" id="llm-logs-out" style="white-space:pre-wrap;max-height:14rem;overflow:auto;margin-top:8px"></pre>
             </div>
           </div>
         </section>
@@ -821,8 +878,9 @@
               <span class="hint" data-hint="stake_usdt"></span>
             </label>
             <label class="field">
-              <span class="field-label">Стартовый баланс USDT</span>
-              <input type="number" id="f-start-balance" step="1" min="1" />
+              <!-- В поле — текущий equity (старт + Σ closed PnL), в т.ч. минус; при Save пересчитываем starting_balance -->
+              <span class="field-label">Баланс USDT (текущий)</span>
+              <input type="number" id="f-start-balance" step="0.01" />
               <span class="hint" data-hint="starting_balance_usdt"></span>
             </label>
             <label class="field">
@@ -967,8 +1025,11 @@
               <span class="hint" data-hint="telegram_analyst_llm_enabled"></span>
             </label>
             <label class="field">
-              <span class="field-label">Analyst bot id</span>
-              <input type="text" id="f-tg-analyst-id" placeholder="пусто = первый running llm_analyst" maxlength="16" />
+              <!-- Как на platform: select из llm_analyst, пусто = авто (первый running) -->
+              <span class="field-label">Бот LLM Analyst</span>
+              <select id="f-tg-analyst-id">
+                <option value="">Авто (первый running llm_analyst)</option>
+              </select>
               <span class="hint" data-hint="telegram_analyst_bot_id"></span>
             </label>
             <div class="field field-span tg-actions">
@@ -1015,7 +1076,7 @@
     </div>
   </main>
   <script src="/static/nav.js?v=nav7"></script>
-  <script src="/static/hints.js?v=llm-analyst1"></script>
-  <script src="/static/bot-settings.js?v=runctl2"></script>
+  <script src="/static/hints.js?v=llm-hybrid-src1"></script>
+  <script src="/static/bot-settings.js?v=llm-hybrid-src2"></script>
 </body>
 </html>

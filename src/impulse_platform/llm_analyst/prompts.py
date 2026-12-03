@@ -2,6 +2,7 @@
 
 Адаптация классического Chart Analyst (без SMC-флага): MTF + опциональные
 indicator_summaries. Гибридная секция добавляется runtime при hybrid_source_signal.
+Блок chart_levels дописывается в service при include_chart_levels=True.
 """
 
 from __future__ import annotations
@@ -45,7 +46,7 @@ _SHORT = """\
 - LONG только при согласованном long-сетапе по MTF; SHORT — при short.
 - NONE при flat, противоречии ТФ, неуверенности или отсутствии сетапа.
 - Вероятность успеха: целое 0–100. При NONE обычно ≤50%.
-- Пиши только по-русски (кроме LONG/SHORT/NONE). Без chart_levels.
+- Пиши только по-русски (кроме LONG/SHORT/NONE).
 """
 
 _FULL = """\
@@ -65,20 +66,19 @@ _FULL = """\
 3) M5: подтверждение (rejection / breakout confirm / false breakout).
 4) M1: только тайминг входа, не основной bias.
 5) Если есть indicator_summaries — учитывай согласованность; при конфликте → none
-   или низкая вероятность.
+   или низкую вероятность.
 
 Правила входа:
 - long только если H1 up и M15/M5 поддерживают long.
 - short только если H1 down и M15/M5 поддерживают short.
 - иначе side = none.
 
-В analysis_text обязательно:
+В текстовой части обязательно:
 - краткий разбор H1/M15/M5/M1;
 - явная рекомендация LONG | SHORT | NONE;
 - строка «Вероятность успеха: NN%» (NN = confidence×100).
 
-Верни только JSON без markdown:
-{"side":"long|short|none","confidence":0.0,"analysis_text":"...","reasons_short":["..."]}
+Сначала текст на русском (не JSON), затем при необходимости блок chart_levels.
 """
 
 _HYBRID_SHORT = """

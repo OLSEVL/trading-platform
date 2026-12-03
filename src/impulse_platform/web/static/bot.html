@@ -3,9 +3,9 @@
 <html lang="ru">
 <head>
   <meta charset="utf-8" />
-  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
   <title>Bot · Trading</title>
-  <link rel="stylesheet" href="/static/app.css?v=ui-flat2" />
+  <link rel="stylesheet" href="/static/app.css?v=mobile-book2" />
   <!-- Свечи выбранной пары стартуют вместе с HTML, не после бота и списка скриптов. -->
   <script>
     (function () {
@@ -48,6 +48,9 @@
       <div class="bot-more" id="bot-more">
         <button type="button" class="btn secondary bot-more-btn" id="btn-more" aria-expanded="false" aria-haspopup="true" title="Ещё">⋯</button>
         <div class="bot-more-menu" id="bot-more-menu" hidden>
+          <!-- На мобилке «Обновить universe / Скан» прячем из шапки — дублируем здесь -->
+          <button type="button" class="bot-more-action" id="btn-universe-more">Обновить universe</button>
+          <button type="button" class="bot-more-action" id="btn-scan-more">Скан один раз</button>
           <a id="link-cards" href="#">Карточки</a>
           <a id="link-backtest" href="#">Бэктест</a>
           <a id="link-log" href="#">Лог скана</a>
@@ -58,9 +61,19 @@
   </header>
 
   <main class="wrap bot-page">
+    <!--
+      Мобильный переключатель панелей (≤1100px): Пары | График | Стакан | Сигналы.
+      На десктопе скрыт — колонки как раньше.
+    -->
+    <nav class="bot-mobile-tabs" id="bot-mobile-tabs" aria-label="Разделы бота" hidden>
+      <button type="button" class="bot-m-tab" data-pane="pairs" aria-pressed="false">Пары</button>
+      <button type="button" class="bot-m-tab is-active" data-pane="chart" aria-pressed="true">График</button>
+      <button type="button" class="bot-m-tab" data-pane="book" aria-pressed="false">Стакан</button>
+      <button type="button" class="bot-m-tab" data-pane="signals" aria-pressed="false">Сигналы</button>
+    </nav>
     <!-- Пары / график / сигналы на всю высоту; лог и круг — на /bots/{id}/log -->
-    <div class="bot-layout">
-      <section class="panel bot-side-panel">
+    <div class="bot-layout" id="bot-layout" data-mobile-pane="chart">
+      <section class="panel bot-side-panel" data-bot-pane="pairs">
         <!-- Как .dash-aside-head на главной: заголовок + Обновить + фильтр -->
         <div class="bot-aside-head">
           <!-- Поиск + обновление цен/оборота справа внутри поля -->
@@ -73,7 +86,7 @@
         <div id="symbols" class="side-list"></div>
       </section>
       <!-- Центр: тот же паттерн, что .dash-chart на главной (toolbar + OHLC + canvas) -->
-      <section class="panel chart-panel bot-chart-panel">
+      <section class="panel chart-panel bot-chart-panel" data-bot-pane="chart">
         <div class="bot-chart-toolbar row between">
           <div class="row" style="gap:14px;align-items:center;min-width:0;flex:1">
             <!-- Название + баланс в одной группе — не переносятся отдельно. -->
@@ -135,7 +148,7 @@
         <div id="chart" class="dash-chart-canvas"></div>
       </section>
       <!-- Стакан как на главной: REST-снимок + WS orderbook.50.{symbol} -->
-      <aside class="dash-book panel-flat" id="dash-book" aria-label="Стакан">
+      <aside class="dash-book panel-flat" id="dash-book" data-bot-pane="book" aria-label="Стакан">
         <header class="dash-book-head">
           <h2>Стакан</h2>
           <select id="book-tf" class="book-tf" aria-label="Таймфрейм стакана" title="Таймфрейм кластеров стакана">
@@ -256,7 +269,7 @@
           <div id="book-tape" class="book-tape" hidden aria-hidden="true"></div>
         </div>
       </aside>
-      <section class="panel bot-side-panel">
+      <section class="panel bot-side-panel" data-bot-pane="signals">
         <h2>Сигналы</h2>
         <p class="hint">Сигналы. Клик по названию пары — график. Prev = повтор закрытого бара.</p>
         <div id="signals" class="signals"></div>
@@ -316,6 +329,6 @@
   <script src="/static/chart-trade-overlay.js?v=to9-frame"></script>
   <script src="/static/chart-book-volume.js?v=bv11"></script>
 
-  <script src="/static/bot.js?v=runctl2"></script>
+  <script src="/static/bot.js?v=mobile-book2"></script>
 </body>
 </html>

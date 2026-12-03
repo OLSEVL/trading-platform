@@ -103,6 +103,7 @@ def card_payload(
     show_url: str = "",
     chart_thumb_data_uri: str | None = None,
     chart_url: str | None = None,
+    orderbook_url: str | None = None,
 ) -> dict[str, Any]:
     """JSON одной карточки для UI (поля совместимы по смыслу с platform cards)."""
     now = int(now_ts if now_ts is not None else time.time())
@@ -193,6 +194,8 @@ def card_payload(
         "show_url": show_url,
         "chart_thumb_data_uri": chart_thumb_data_uri,
         "chart_url": chart_url,
+        # PNG стакана с легендой триггера (модалка карточки / Telegram)
+        "orderbook_url": orderbook_url,
         "close_url": f"/api/bots/{trade.bot_id}/trades/{trade.id}/close",
     }
 

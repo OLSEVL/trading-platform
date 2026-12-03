@@ -13,6 +13,11 @@
   let bot = null;
   /** @type {array} текущие профили в таблице */
   let profiles = [];
+  /**
+   * Реализованный PnL (Σ closed) — нужен, чтобы поле «Баланс» показывало equity,
+   * а при Save starting_balance = введённое − realized (иначе двойной учёт PnL).
+   */
+  let paperRealizedPnl = 0;
 
   const $ = (id) => document.getElementById(id);
   const botHref = `/bots/${botId}`;
@@ -564,20 +569,234 @@
     };
   }
 
+  // --- LLM: select моделей OpenRouter (с ценами) ---
+  /** @type {Array<{id:string,name:string,label?:string,pricing_label?:string}>} */
+  let llmModelsCatalog = [];
+  /** Сохранённая модель, пока каталог грузится */
+  let llmModelPending = "openai/gpt-5.4-nano";
+
+  function readLlmModelId() {
+    const sel = $("f-llm-model");
+    const v = sel ? String(sel.value || "").trim() : "";
+    return v || llmModelPending || "openai/gpt-5.4-nano";
+  }
+
+  function setLlmModelId(modelId) {
+    llmModelPending = String(modelId || "").trim() || "openai/gpt-5.4-nano";
+    populateOpenRouterModelSelect(llmModelPending);
+  }
+
+  /**
+   * Заполнить <select id="f-llm-model"> как на старой platform:
+   * «Name — id · in $X/M · out $Y/M». Если выбранной нет в каталоге — orphan option.
+   */
+  function populateOpenRouterModelSelect(selectedId) {
+    const sel = $("f-llm-model");
+    if (!sel || sel.tagName !== "SELECT") return;
+    const want = String(selectedId || llmModelPending || "").trim() || "openai/gpt-5.4-nano";
+    llmModelPending = want;
+
+    if (!llmModelsCatalog.length) {
+      // Каталог ещё не пришёл / ошибка — держим текущее значение
+      sel.innerHTML = `<option value="${escapeAttr(want)}" selected>${escapeHtml(want)}</option>`;
+      return;
+    }
+
+    let hasSelected = false;
+    const opts = llmModelsCatalog.map((m) => {
+      const id = String(m.id || "").trim();
+      if (!id) return "";
+      if (id === want) hasSelected = true;
+      const label = String(m.label || `${m.name || id} — ${id}`).trim();
+      return `<option value="${escapeAttr(id)}"${id === want ? " selected" : ""}>${escapeHtml(label)}</option>`;
+    });
+    if (!hasSelected && want) {
+      opts.unshift(
+        `<option value="${escapeAttr(want)}" selected>${escapeHtml(want + " (custom)")}</option>`
+      );
+    }
+    sel.innerHTML = opts.filter(Boolean).join("");
+    sel.value = want;
+  }
+
+  // --- LLM: чекбоксы индикаторов из каталога ---
+  /** @type {Array<{id:string,title:string,group:string}>} */
+  let llmIndCatalog = [];
+  /** Выбранные id до/после отрисовки списка */
+  let llmIndSelected = new Set();
+  let llmIndCatalogReady = false;
+
+  function readLlmIndicatorIds() {
+    // Источник правды — галочки; fallback на кэш, если каталог ещё грузится
+    const box = $("f-llm-ind-list");
+    if (box && llmIndCatalogReady) {
+      const ids = [];
+      box.querySelectorAll('input[type="checkbox"][data-ind-id]:checked').forEach((el) => {
+        const id = el.getAttribute("data-ind-id");
+        if (id) ids.push(id);
+      });
+      llmIndSelected = new Set(ids);
+      return ids;
+    }
+    return Array.from(llmIndSelected);
+  }
+
+  function updateLlmIndCount() {
+    const el = $("f-llm-ind-count");
+    if (!el) return;
+    const n = readLlmIndicatorIds().length;
+    el.textContent = n ? `${n} выбрано` : "0 выбрано";
+  }
+
+  function applyLlmIndFilter() {
+    const q = (($("f-llm-ind-search") && $("f-llm-ind-search").value) || "")
+      .trim()
+      .toLowerCase();
+    const box = $("f-llm-ind-list");
+    if (!box) return;
+    let visibleTotal = 0;
+    box.querySelectorAll(".llm-ind-group").forEach((group) => {
+      let visibleInGroup = 0;
+      group.querySelectorAll(".llm-ind-item").forEach((item) => {
+        const hay = (item.getAttribute("data-search") || "").toLowerCase();
+        const show = !q || hay.includes(q);
+        item.classList.toggle("is-hidden", !show);
+        if (show) visibleInGroup += 1;
+      });
+      group.style.display = visibleInGroup ? "" : "none";
+      // При поиске раскрываем группы с совпадениями
+      if (q && visibleInGroup) group.classList.remove("is-collapsed");
+      visibleTotal += visibleInGroup;
+    });
+    let empty = box.querySelector(".llm-ind-empty");
+    if (!visibleTotal && llmIndCatalogReady) {
+      if (!empty) {
+        empty = document.createElement("div");
+        empty.className = "llm-ind-empty muted";
+        box.appendChild(empty);
+      }
+      empty.textContent = q ? `Ничего не найдено по «${q}»` : "Каталог пуст";
+      empty.style.display = "";
+    } else if (empty) {
+      empty.style.display = "none";
+    }
+  }
+
+  function renderLlmIndPicker() {
+    const box = $("f-llm-ind-list");
+    if (!box) return;
+    if (!llmIndCatalog.length) {
+      box.innerHTML = `<span class="muted">Каталог недоступен</span>`;
+      return;
+    }
+    // Порядок групп: TV* сверху (SMC Flow), потом Include, Script в конце
+    const order = { "TV SMC": 0, TV: 1, Include: 2, Script: 3 };
+    const groups = new Map();
+    llmIndCatalog.forEach((it) => {
+      const g = String(it.group || it.tab || "Other");
+      if (!groups.has(g)) groups.set(g, []);
+      groups.get(g).push(it);
+    });
+    const groupNames = Array.from(groups.keys()).sort(
+      (a, b) => (order[a] ?? 50) - (order[b] ?? 50) || a.localeCompare(b)
+    );
+    const esc = (s) =>
+      String(s || "")
+        .replace(/&/g, "&amp;")
+        .replace(/</g, "&lt;")
+        .replace(/"/g, "&quot;");
+    box.innerHTML = groupNames
+      .map((gName) => {
+        const items = groups.get(gName) || [];
+        // Script огромный — по умолчанию свёрнут; TV/Include раскрыты
+        const collapsed = gName === "Script" ? " is-collapsed" : "";
+        const rows = items
+          .map((it) => {
+            const id = String(it.id || "");
+            const title = String(it.title || it.short_id || id);
+            const checked = llmIndSelected.has(id) ? " checked" : "";
+            const search = `${id} ${title} ${gName}`.toLowerCase();
+            return `<label class="llm-ind-item" data-search="${esc(search)}">
+              <input type="checkbox" data-ind-id="${esc(id)}"${checked} />
+              <span class="llm-ind-title">${esc(title)}<span class="llm-ind-id">${esc(id)}</span></span>
+            </label>`;
+          })
+          .join("");
+        return `<div class="llm-ind-group${collapsed}" data-group="${esc(gName)}">
+          <button type="button" class="llm-ind-group-head" data-group-toggle>
+            <span class="llm-ind-chevron">▾</span>
+            ${esc(gName)}
+            <span class="llm-ind-group-meta">(${items.length})</span>
+          </button>
+          <div class="llm-ind-grid">${rows}</div>
+        </div>`;
+      })
+      .join("");
+    llmIndCatalogReady = true;
+    applyLlmIndFilter();
+    updateLlmIndCount();
+  }
+
+  function setLlmIndicatorIds(ids) {
+    llmIndSelected = new Set(
+      (Array.isArray(ids) ? ids : [])
+        .map((s) => String(s || "").trim())
+        .filter(Boolean)
+    );
+    if (llmIndCatalogReady) {
+      const box = $("f-llm-ind-list");
+      if (box) {
+        box.querySelectorAll('input[type="checkbox"][data-ind-id]').forEach((el) => {
+          el.checked = llmIndSelected.has(el.getAttribute("data-ind-id"));
+        });
+      }
+      updateLlmIndCount();
+    }
+  }
+
+  function wireLlmIndPicker() {
+    const box = $("f-llm-ind-list");
+    if (box) {
+      box.addEventListener("change", (ev) => {
+        const t = ev.target;
+        if (!t || t.type !== "checkbox" || !t.getAttribute("data-ind-id")) return;
+        updateLlmIndCount();
+      });
+      box.addEventListener("click", (ev) => {
+        const btn = ev.target && ev.target.closest && ev.target.closest("[data-group-toggle]");
+        if (!btn) return;
+        const group = btn.closest(".llm-ind-group");
+        if (group) group.classList.toggle("is-collapsed");
+      });
+    }
+    if ($("f-llm-ind-search")) {
+      $("f-llm-ind-search").addEventListener("input", () => applyLlmIndFilter());
+    }
+    if ($("btn-llm-ind-clear")) {
+      $("btn-llm-ind-clear").onclick = () => {
+        setLlmIndicatorIds([]);
+        if ($("f-llm-ind-search")) {
+          $("f-llm-ind-search").value = "";
+          applyLlmIndFilter();
+        }
+      };
+    }
+  }
+
   /** Настройки strategy=llm_analyst → settings.llm_analyst */
   function collectLlmAnalyst() {
     const prev = (bot && bot.settings && bot.settings.llm_analyst) || {};
-    const idsRaw = (($("f-llm-indicators") && $("f-llm-indicators").value) || "").trim();
-    const indicator_ids = idsRaw
-      ? idsRaw.split(/[,;\s]+/).map((s) => s.trim()).filter(Boolean)
-      : [];
+    const indicator_ids = readLlmIndicatorIds();
     return {
       ...prev,
-      model: (($("f-llm-model") && $("f-llm-model").value) || "openai/gpt-4.1-mini").trim(),
+      model: readLlmModelId(),
       temperature: Number($("f-llm-temp") && $("f-llm-temp").value) || 0.2,
-      max_tokens: Number($("f-llm-max-tokens") && $("f-llm-max-tokens").value) || 900,
+      max_tokens: Number($("f-llm-max-tokens") && $("f-llm-max-tokens").value) || 1600,
       timeout_sec: Number($("f-llm-timeout") && $("f-llm-timeout").value) || 120,
       short_prompt_mode: !$("f-llm-short") || $("f-llm-short").value !== "0",
+      include_chart_levels: !$("f-llm-levels") || $("f-llm-levels").value !== "0",
+      telegram_send_chart: !$("f-llm-tg-chart") || $("f-llm-tg-chart").value !== "0",
+      llm_logs_enabled: !$("f-llm-logs") || $("f-llm-logs").value !== "0",
       mtf_enabled: !$("f-llm-mtf") || $("f-llm-mtf").value !== "0",
       m1_take: Number($("f-llm-m1") && $("f-llm-m1").value) || 120,
       m5_take: Number($("f-llm-m5") && $("f-llm-m5").value) || 96,
@@ -591,35 +810,42 @@
       hybrid_source_bot_id: (($("f-llm-hybrid-src") && $("f-llm-hybrid-src").value) || "").trim(),
       hybrid_publish: ($("f-llm-hybrid-pub") && $("f-llm-hybrid-pub").value) || "always",
       telegram_llm_button_enabled: !$("f-llm-tg-btn") || $("f-llm-tg-btn").value !== "0",
+      telegram_skip_user_question: $("f-llm-skip-q") && $("f-llm-skip-q").value === "1",
+      menu_top_n: Number($("f-llm-menu-n") && $("f-llm-menu-n").value) || 60,
       system_prompt: (($("f-llm-system") && $("f-llm-system").value) || "").trim(),
     };
   }
 
   function fillLlmAnalyst(cfg) {
     const c = cfg || {};
-    if ($("f-llm-model")) $("f-llm-model").value = c.model || "openai/gpt-4.1-mini";
+    setLlmModelId(c.model || "openai/gpt-5.4-nano");
     if ($("f-llm-temp")) $("f-llm-temp").value = c.temperature != null ? c.temperature : 0.2;
-    if ($("f-llm-max-tokens")) $("f-llm-max-tokens").value = c.max_tokens != null ? c.max_tokens : 900;
+    if ($("f-llm-max-tokens")) $("f-llm-max-tokens").value = c.max_tokens != null ? c.max_tokens : 1600;
     if ($("f-llm-timeout")) $("f-llm-timeout").value = c.timeout_sec != null ? c.timeout_sec : 120;
     if ($("f-llm-short")) $("f-llm-short").value = c.short_prompt_mode === false ? "0" : "1";
+    if ($("f-llm-levels")) $("f-llm-levels").value = c.include_chart_levels === false ? "0" : "1";
+    if ($("f-llm-tg-chart")) $("f-llm-tg-chart").value = c.telegram_send_chart === false ? "0" : "1";
+    if ($("f-llm-logs")) $("f-llm-logs").value = c.llm_logs_enabled === false ? "0" : "1";
     if ($("f-llm-mtf")) $("f-llm-mtf").value = c.mtf_enabled === false ? "0" : "1";
     if ($("f-llm-m1")) $("f-llm-m1").value = c.m1_take != null ? c.m1_take : 120;
     if ($("f-llm-m5")) $("f-llm-m5").value = c.m5_take != null ? c.m5_take : 96;
     if ($("f-llm-m15")) $("f-llm-m15").value = c.m15_take != null ? c.m15_take : 64;
     if ($("f-llm-h1")) $("f-llm-h1").value = c.h1_take != null ? c.h1_take : 48;
-    if ($("f-llm-indicators"))
-      $("f-llm-indicators").value = Array.isArray(c.indicator_ids)
-        ? c.indicator_ids.join(", ")
-        : "";
+    setLlmIndicatorIds(Array.isArray(c.indicator_ids) ? c.indicator_ids : []);
     if ($("f-llm-question"))
       $("f-llm-question").value =
         c.user_question_default ||
         "напиши ответ кратко, посчитай процент вероятности успеха анализа";
     if ($("f-llm-hybrid")) $("f-llm-hybrid").value = c.hybrid_enabled ? "1" : "0";
+    // Select уже заполнен populateHybridSourceBotSelect — только выставляем value
     if ($("f-llm-hybrid-src")) $("f-llm-hybrid-src").value = c.hybrid_source_bot_id || "";
     if ($("f-llm-hybrid-pub")) $("f-llm-hybrid-pub").value = c.hybrid_publish || "always";
     if ($("f-llm-tg-btn"))
       $("f-llm-tg-btn").value = c.telegram_llm_button_enabled === false ? "0" : "1";
+    if ($("f-llm-skip-q"))
+      $("f-llm-skip-q").value = c.telegram_skip_user_question ? "1" : "0";
+    if ($("f-llm-menu-n"))
+      $("f-llm-menu-n").value = c.menu_top_n != null ? c.menu_top_n : 60;
     if ($("f-llm-system")) $("f-llm-system").value = c.system_prompt || "";
   }
 
@@ -709,6 +935,7 @@
     const imp0 = impulseOf(b);
     if ($("f-tg-llm-btn"))
       $("f-tg-llm-btn").value = imp0.telegram_analyst_llm_enabled === false ? "0" : "1";
+    // Select аналитика заполняется отдельно (populateAnalystBotSelect) — здесь только значение
     if ($("f-tg-analyst-id"))
       $("f-tg-analyst-id").value = imp0.telegram_analyst_bot_id || "";
     // Demo и live ключи отдельно (api-demo vs api.bybit.com)
@@ -730,6 +957,7 @@
     $("f-whitelist").value = (b.settings.universe.whitelist || []).join(", ");
     $("f-blacklist").value = (b.settings.universe.blacklist || []).join(", ");
     $("f-stake").value = b.settings.risk.stake_usdt;
+    // Временно ставим сырой starting — сразу после fillSettings подтянем equity (start+Σclosed).
     if ($("f-start-balance")) {
       $("f-start-balance").value =
         b.settings.risk.starting_balance_usdt != null
@@ -856,9 +1084,16 @@
       risk: {
         ...((base && base.risk) || {}),
         stake_usdt: Number($("f-stake").value),
-        starting_balance_usdt: Number(
-          ($("f-start-balance") && $("f-start-balance").value) || 100
-        ),
+        // Поле показывает желаемый/текущий equity → в JSON пишем starting,
+        // чтобы start + realized = введённое значение (в т.ч. после пополнения вручную).
+        starting_balance_usdt: (() => {
+          const targetEq = Number(
+            ($("f-start-balance") && $("f-start-balance").value) || 0
+          );
+          const realized = Number(paperRealizedPnl) || 0;
+          const start = Number.isFinite(targetEq) ? targetEq - realized : 100;
+          return start;
+        })(),
         leverage: Number($("f-leverage").value),
         max_open_trades: Number($("f-max-open").value),
         daily_loss_usdt: Number($("f-daily-loss").value),
@@ -893,7 +1128,23 @@
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify(payload),
       });
+      // Сначала fillSettings (unpark LLM-секции), потом опции select'ов —
+      // иначе getElementById не видит припаркованный #f-llm-hybrid-src.
+      botsOverviewCache = null;
+      botsOverviewInflight = null;
       fillSettings(bot);
+      await Promise.all([
+        populateAnalystBotSelect(
+          String((impulseOf(bot).telegram_analyst_bot_id || "")).trim()
+        ),
+        populateHybridSourceBotSelect(
+          String(
+            ((bot.settings && bot.settings.llm_analyst) || {}).hybrid_source_bot_id || ""
+          ).trim()
+        ),
+      ]);
+      // После Save снова показать equity (не сырой starting_balance)
+      await loadEquityIntoBalanceField();
       $("save-msg").textContent = "Сохранено";
       setTimeout(() => {
         $("save-msg").textContent = "";
@@ -990,7 +1241,15 @@
         fillRdnCommon(bot.settings.rdn_common || {});
         fillRdnStrategy(st, bot.settings[st] || {});
       }
-      if (st === "llm_analyst") fillLlmAnalyst(bot.settings.llm_analyst || {});
+      if (st === "llm_analyst") {
+        fillLlmAnalyst(bot.settings.llm_analyst || {});
+        // После unpark секции — пересобрать Source bot id (узел мог быть вне document)
+        void populateHybridSourceBotSelect(
+          String(
+            ((bot.settings.llm_analyst || {}).hybrid_source_bot_id || "")
+          ).trim()
+        );
+      }
     });
   }
 
@@ -1021,8 +1280,14 @@
             user_question: ($("f-llm-question") && $("f-llm-question").value) || "",
           }),
         });
-        msg.textContent = `ok · ${res.side || "?"} · ${res.latency_ms || 0}ms · ${res.billing_label || ""}`;
-        if (out) out.textContent = res.analysis_text || JSON.stringify(res, null, 2);
+        const lvlOk = res.chart_levels_ok ? "levels✓" : "levels·";
+        msg.textContent = `ok · ${res.side || "?"} · ${res.latency_ms || 0}ms · ${lvlOk} · ${res.billing_label || ""}`;
+        if (out) {
+          const levels = res.chart_levels
+            ? `\n\n--- chart_levels ---\n${JSON.stringify(res.chart_levels, null, 2)}`
+            : "";
+          out.textContent = (res.analysis_text || JSON.stringify(res, null, 2)) + levels;
+        }
       } catch (e) {
         msg.textContent = "";
         if (out) out.textContent = String(e.message || e);
@@ -1031,22 +1296,218 @@
     };
   }
 
-  // Подтянуть каталог моделей (не критично, если ключа нет)
+  // История bot_llm_logs
+  if ($("btn-llm-logs")) {
+    $("btn-llm-logs").onclick = async () => {
+      const msg = $("llm-logs-msg");
+      const out = $("llm-logs-out");
+      try {
+        if (msg) msg.textContent = "загрузка…";
+        const res = await api(`/api/bots/${botId}/llm/logs?limit=20`);
+        const rows = (res && res.logs) || [];
+        if (msg) msg.textContent = `${rows.length} записей`;
+        if (out) {
+          out.textContent = rows
+            .map((r) => {
+              const ts = r.created_at
+                ? new Date(Number(r.created_at) * 1000).toLocaleString("ru-RU")
+                : "?";
+              const conf =
+                r.confidence != null ? ` conf=${Math.round(Number(r.confidence) * 100)}%` : "";
+              const err = r.error_message ? ` err=${r.error_message}` : "";
+              const levels = r.chart_levels ? " +levels" : "";
+              return `${ts} · ${r.instrument || "?"} · ${r.status} · ${r.side || "-"}${conf} · ${r.model || ""} · ${r.latency_ms || "?"}ms${levels}${err}`;
+            })
+            .join("\n");
+        }
+      } catch (e) {
+        if (msg) msg.textContent = "";
+        if (out) out.textContent = String(e.message || e);
+      }
+    };
+  }
+
+  // Чекбоксы индикаторов + каталог OpenRouter-моделей
+  wireLlmIndPicker();
+  api("/api/market/indicators/catalog")
+    .then((res) => {
+      llmIndCatalog = Array.isArray(res && res.items) ? res.items : [];
+      renderLlmIndPicker();
+    })
+    .catch(() => {
+      const box = $("f-llm-ind-list");
+      if (box) box.innerHTML = `<span class="muted">Не удалось загрузить каталог индикаторов</span>`;
+    });
+
+  // Select моделей OpenRouter с ценами (как на старой platform)
   api("/api/openrouter/models")
     .then((res) => {
-      const list = $("llm-model-list");
-      if (!list || !res || !Array.isArray(res.models)) return;
-      list.innerHTML = res.models
-        .slice(0, 400)
-        .map((m) => `<option value="${escapeAttr(m.id)}">${escapeHtml(m.name || m.id)}</option>`)
-        .join("");
+      llmModelsCatalog = Array.isArray(res && res.models) ? res.models : [];
+      populateOpenRouterModelSelect(llmModelPending);
     })
-    .catch(() => {});
+    .catch(() => {
+      llmModelsCatalog = [];
+      populateOpenRouterModelSelect(llmModelPending || "openai/gpt-5.4-nano");
+      const hint = document.querySelector('[data-hint="llm_model"]');
+      if (hint) {
+        hint.textContent =
+          "Не удалось загрузить каталог OpenRouter — сохраняется текущая модель.";
+      }
+    });
+
+  /** Кэш списка ботов для select'ов (analyst / hybrid source). */
+  let botsOverviewCache = null;
+  /** In-flight Promise — чтобы параллельные populate* не дёргали overview дважды и не ловили пустой race. */
+  let botsOverviewInflight = null;
+
+  async function loadBotsOverviewList() {
+    if (botsOverviewCache) return botsOverviewCache;
+    if (botsOverviewInflight) return botsOverviewInflight;
+    botsOverviewInflight = (async () => {
+      try {
+        // overview лёгкий: id, name, status, strategy
+        const data = await api("/api/bots/overview?hours=24");
+        botsOverviewCache = (data.bots || []).map((b) => ({
+          id: String(b.id || ""),
+          name: b.name || b.id,
+          status: b.status || "stopped",
+          strategy: String(b.strategy || "impulse"),
+        }));
+      } catch (_) {
+        try {
+          const all = await api("/api/bots");
+          botsOverviewCache = (all || []).map((b) => ({
+            id: String(b.id || ""),
+            name: (b.settings && b.settings.name) || b.id,
+            status: b.status || "stopped",
+            strategy: String((b.settings && b.settings.strategy) || "impulse"),
+          }));
+        } catch (__) {
+          botsOverviewCache = [];
+        }
+      } finally {
+        botsOverviewInflight = null;
+      }
+      return botsOverviewCache;
+    })();
+    return botsOverviewInflight;
+  }
+
+  /**
+   * Выпадающий список llm_analyst — как на старой platform (Бот Chart Analyst).
+   * Пустая опция = авто (первый running). Если сохранённый id нет в списке — добавляем orphan.
+   */
+  async function populateAnalystBotSelect(selectedId) {
+    const sel = $("f-tg-analyst-id");
+    if (!sel || sel.tagName !== "SELECT") return;
+    const want = String(selectedId || "").trim();
+    const bots = await loadBotsOverviewList();
+    const analysts = bots.filter((b) => b.strategy === "llm_analyst");
+    const opts = [
+      `<option value="">Авто (первый running llm_analyst)</option>`,
+    ];
+    const seen = new Set();
+    for (const a of analysts) {
+      const id = String(a.id || "");
+      if (!id || seen.has(id)) continue;
+      seen.add(id);
+      const name = a.name || id;
+      const st = a.status === "running" ? "" : ` (${a.status || "выкл."})`;
+      opts.push(
+        `<option value="${escapeAttr(id)}">${escapeHtml("#" + id + " — " + name + st)}</option>`
+      );
+    }
+    // Сохранённый id больше не llm_analyst / удалён — всё равно показать, чтобы не потерять
+    if (want && !seen.has(want)) {
+      opts.push(
+        `<option value="${escapeAttr(want)}">${escapeHtml("#" + want + " — (нет в списке)")}</option>`
+      );
+    }
+    sel.innerHTML = opts.join("");
+    sel.value = want;
+  }
+
+  /**
+   * Source bot для гибрида — как «Бот первичного анализа» на старой platform.
+   * Все боты кроме текущего; подпись: #id — name (strategy) · статус.
+   */
+  async function populateHybridSourceBotSelect(selectedId) {
+    const sel = $("f-llm-hybrid-src");
+    if (!sel || sel.tagName !== "SELECT") return;
+    const want = String(selectedId || "").trim();
+    const bots = await loadBotsOverviewList();
+    const opts = [`<option value="">— не выбран —</option>`];
+    const seen = new Set();
+    for (const b of bots) {
+      const id = String(b.id || "");
+      if (!id || id === botId || seen.has(id)) continue;
+      seen.add(id);
+      const name = b.name || id;
+      const strat = b.strategy || "?";
+      const st = b.status === "running" ? "" : ` · ${b.status || "выкл"}`;
+      // Формат как у модели: «Name — id · meta»
+      opts.push(
+        `<option value="${escapeAttr(id)}">${escapeHtml(
+          `${name} — ${id} · ${strat}${st}`
+        )}</option>`
+      );
+    }
+    if (want && !seen.has(want)) {
+      opts.push(
+        `<option value="${escapeAttr(want)}">${escapeHtml(
+          `#${want} (нет в списке)`
+        )}</option>`
+      );
+    }
+    sel.innerHTML = opts.join("");
+    sel.value = want;
+  }
+
+  /**
+   * Подставить в «Баланс USDT» текущий equity = start + Σ closed PnL (без MTM).
+   * Сохраняет paperRealizedPnl для корректного Save.
+   */
+  async function loadEquityIntoBalanceField() {
+    const el = $("f-start-balance");
+    if (!el) return;
+    try {
+      // limit=1: нам нужен только paper_balance (realized + start), не список сделок
+      const data = await api(`/api/bots/${botId}/trades?limit=1`);
+      const pb = data && data.paper_balance;
+      if (!pb) return;
+      const start = Number(pb.starting_balance_usdt);
+      const realized = Number(pb.realized_pnl_usdt);
+      paperRealizedPnl = Number.isFinite(realized) ? realized : 0;
+      // Как на /bots: без unrealized MTM открытых
+      const equity =
+        (Number.isFinite(start) ? start : 100) + paperRealizedPnl;
+      el.value = String(Number(equity.toFixed(4)));
+      el.title = `Equity ${equity.toFixed(2)} = старт ${(Number.isFinite(start) ? start : 0).toFixed(2)} + realized ${paperRealizedPnl.toFixed(2)}`;
+    } catch (_) {
+      // Оставляем starting из fillSettings, realized=0 → Save не сломает депозит сильнее
+      paperRealizedPnl = 0;
+    }
+  }
 
   api(`/api/bots/${botId}`)
-    .then((b) => {
+    .then(async (b) => {
       bot = b;
+      const wantAnalyst = String(
+        (impulseOf(b).telegram_analyst_bot_id || "")
+      ).trim();
+      const wantHybridSrc = String(
+        ((b.settings && b.settings.llm_analyst) || {}).hybrid_source_bot_id || ""
+      ).trim();
+      // 1) fillSettings → applyStrategyUi unpark'ает LLM-секцию
+      // 2) populate* наполняет select'ы уже в live DOM (без race с park)
+      botsOverviewCache = null;
+      botsOverviewInflight = null;
       fillSettings(b);
+      await Promise.all([
+        populateAnalystBotSelect(wantAnalyst),
+        populateHybridSourceBotSelect(wantHybridSrc),
+      ]);
+      await loadEquityIntoBalanceField();
     })
     .catch((err) => alert(err.message));
 })();

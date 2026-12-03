@@ -17,18 +17,21 @@ window.IMPULSE_FIELD_HINTS = {
     "rdn_* — сценарии RdnScalp: pull / sweep / structure / retest / spoof / density / " +
     "impulse_break / trendline / vol_harvest / knife (настройки в rdn_* полях settings).",
   llm_model:
-    "ID модели OpenRouter (openai/gpt-4.1-mini, anthropic/claude-… и т.д.). Нужен IMPULSE_OPENROUTER_API_KEY в .env.",
+    "Каталог OpenRouter: название, id и цена USD за 1M токенов (in = prompt, out = completion). " +
+    "Нужен IMPULSE_OPENROUTER_API_KEY в .env для анализа; сам список /models доступен без ключа.",
   llm_indicator_ids:
-    "Список id из каталога индикаторов через запятую. Пример: tv:smc_flow, include:rsi. " +
-    "Снимки уходят в LLM компактно (без огромных series).",
+    "Галочками отметьте индикаторы из каталога (tv:smc_flow, RSI, ATR…). " +
+    "В LLM уходит компактный снимок, без полных series. Поиск сужает список.",
   llm_hybrid_enabled:
     "Когда вкл и бот Start — при HIT указанного source-бота запускается гибридный LLM-анализ.",
   llm_hybrid_source:
-    "id source-бота (8 символов из URL /bots/{id}). Только HIT этого бота триггерят гибрид.",
+    "Бот первичного анализа: его HIT запускают гибридный LLM. " +
+    "Список — все боты платформы, кроме текущего. Пусто = гибрид не к кому привязан.",
   telegram_analyst_llm_enabled:
     "На HIT-алерте этого бота показать inline-кнопку «Доп. анализ нейросетью» (нужен running llm_analyst).",
   telegram_analyst_bot_id:
-    "Какой llm_analyst вызывать с кнопки. Пусто = первый running llm_analyst.",
+    "Какой бот со стратегией llm_analyst вызывать с кнопки HIT. " +
+    "Список = все llm_analyst в платформе. Пусто = авто (первый running).",
   api_key:
     "Bybit API Key для demo или live. Хранится в MySQL (bots.settings_json → credentials), не в .env. " +
     "Для dry_run можно оставить пустым. Demo-ключ создаётся в режиме Demo Trading; live — на реальном счёте.",
@@ -60,7 +63,9 @@ window.IMPULSE_FIELD_HINTS = {
   stake_usdt:
     "Номинал одной сделки в USDT (до плеча). Итоговый notional ≈ stake × leverage. Начните с малого на demo.",
   starting_balance_usdt:
-    "Эмулируемый депозит бота (по умолчанию 100 USDT). На странице бота: equity = старт + ∑PnL закрытых + MTM открытых. Не списывается с Bybit.",
+    "Текущий эмулируемый баланс = старт + ∑PnL закрытых (без MTM открытых; можно минус). " +
+    "При сохранении значение воспринимается как желаемый баланс: стартовый депозит " +
+    "пересчитывается так, чтобы equity стал введённым числом. Не списывается с Bybit.",
   max_open_trades:
     "Максимум одновременно открытых позиций у этого бота. 0 = без лимита (по умолчанию). " +
     "При значении > 0 новый сигнал на полном слоте игнорируется (см. также occupancy).",

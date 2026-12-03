@@ -28,24 +28,30 @@
 
 * { box-sizing: border-box; }
 html, body { height: 100%; }
+html {
+  /* iOS Safari не раздувает текст; горизонтальный скролл страницы режем */
+  -webkit-text-size-adjust: 100%;
+  text-size-adjust: 100%;
+}
 body {
   margin: 0;
   background: radial-gradient(1200px 600px at 10% -10%, #1a2330 0%, var(--bg) 55%);
   color: var(--text);
   min-height: 100vh;
+  min-height: 100dvh; /* мобильные браузеры: без «прыжка» адресной строки */
+  overflow-x: clip;
 }
 
 /* --- Скроллбары Impulse v2 (глобально) ---
-   16px, pill-скругление, glow #3d9cf0 на hover. Тёмный трек.
-   Firefox: scrollbar-width: 16px + scrollbar-color (glow только в WebKit). */
+   16px в WebKit; Firefox принимает только auto|thin|none (не px). */
 html {
-  scrollbar-width: 16px; /* Firefox: явная ширина как у WebKit */
+  scrollbar-width: thin;
   scrollbar-color: var(--scroll-thumb) var(--scroll-track);
 }
 html,
 body,
 * {
-  scrollbar-width: 16px;
+  scrollbar-width: thin;
   scrollbar-color: var(--scroll-thumb) var(--scroll-track);
 }
 ::-webkit-scrollbar,
@@ -1989,6 +1995,19 @@ h1, h2 { margin: 0 0 12px; font-size: 1.15rem; font-weight: 600; }
   border-color: color-mix(in srgb, var(--accent) 55%, transparent);
   color: var(--accent, #38bdf8);
 }
+/* Эмулируемый баланс на карточке /bots */
+.bal-pill {
+  font-variant-numeric: tabular-nums;
+  font-weight: 650;
+}
+.bal-pill.bal-up {
+  color: #bbf7d0;
+  border-color: color-mix(in srgb, #4ade80 45%, transparent);
+}
+.bal-pill.bal-down {
+  color: #fecaca;
+  border-color: color-mix(in srgb, #f87171 45%, transparent);
+}
 .bot-crumb {
   color: var(--text);
   text-decoration: none;
@@ -2108,9 +2127,208 @@ h1, h2 { margin: 0 0 12px; font-size: 1.15rem; font-weight: 600; }
 @media (max-width: 1280px) {
   .bot-layout { grid-template-columns: 200px minmax(0, 1fr) 180px 240px; }
 }
+/* Мобильные вкладки бота — по умолчанию скрыты (десктоп = 4 колонки) */
+.bot-mobile-tabs {
+  display: none;
+  flex-shrink: 0;
+  gap: 4px;
+  padding: 8px 10px;
+  padding-bottom: calc(8px + env(safe-area-inset-bottom, 0px));
+  border-top: 1px solid var(--line);
+  background: rgba(14, 17, 22, 0.94);
+  backdrop-filter: blur(10px);
+  z-index: 8;
+}
+.bot-m-tab {
+  flex: 1 1 0;
+  min-height: 42px;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: #12171e;
+  color: var(--muted);
+  font-size: 0.82rem;
+  font-weight: 650;
+  cursor: pointer;
+  -webkit-tap-highlight-color: transparent;
+}
+.bot-m-tab.is-active {
+  background: #1a2838;
+  border-color: color-mix(in srgb, var(--accent) 55%, transparent);
+  color: var(--text);
+}
+.bot-m-tab:active { transform: scale(0.98); }
+
 @media (max-width: 1100px) {
-  .bot-layout { grid-template-columns: 1fr; flex: none; }
-  .bot-layout > .dash-book { max-height: 36vh; border-left: 0; border-top: 1px solid var(--line); }
+  /*
+    Мобильный режим бота: одна панель на весь экран + нижние вкладки.
+    Не стопка «пары→график→стакан» — она съедала экран.
+  */
+  body.page-bot.bot-m-mode {
+    overflow: hidden;
+  }
+  body.page-bot.bot-m-mode .wrap.bot-page {
+    flex: 1;
+    min-height: 0;
+    display: flex;
+    flex-direction: column;
+    padding: 0;
+  }
+  body.page-bot.bot-m-mode .bot-mobile-tabs {
+    display: flex;
+    order: 2; /* вкладки внизу */
+  }
+  body.page-bot.bot-m-mode .bot-layout {
+    order: 1;
+    flex: 1 1 0;
+    min-height: 0;
+    grid-template-columns: 1fr;
+    grid-template-rows: minmax(0, 1fr);
+  }
+  body.page-bot.bot-m-mode .bot-layout > * {
+    display: none !important; /* только активная вкладка */
+    height: 100%;
+    max-height: none;
+    min-height: 0;
+    border: 0;
+  }
+  body.page-bot.bot-m-mode .bot-layout[data-mobile-pane="pairs"] > [data-bot-pane="pairs"],
+  body.page-bot.bot-m-mode .bot-layout[data-mobile-pane="chart"] > [data-bot-pane="chart"],
+  body.page-bot.bot-m-mode .bot-layout[data-mobile-pane="book"] > [data-bot-pane="book"],
+  body.page-bot.bot-m-mode .bot-layout[data-mobile-pane="signals"] > [data-bot-pane="signals"] {
+    display: flex !important;
+    flex-direction: column;
+  }
+  /* Пары / сигналы: список на всю высоту панели */
+  body.page-bot.bot-m-mode .bot-layout > .bot-side-panel .side-list,
+  body.page-bot.bot-m-mode .bot-layout > .bot-side-panel .signals {
+    flex: 1 1 auto;
+    min-height: 0;
+    overflow: auto;
+    -webkit-overflow-scrolling: touch;
+  }
+  /* График: canvas растягивается */
+  body.page-bot.bot-m-mode .bot-chart-panel .dash-chart-canvas {
+    flex: 1 1 auto;
+    min-height: 0;
+  }
+  body.page-bot.bot-m-mode .bot-chart-toolbar {
+    flex-wrap: wrap;
+    gap: 6px;
+    padding: 8px 10px;
+  }
+  body.page-bot.bot-m-mode .chart-ohlc {
+    font-size: 0.72rem;
+  }
+  /*
+    Стакан во вкладке (≤1100px):
+    Desktop ms-full = кластера слева + узкая лестница 168px.
+    На мобилке кластера (sync translateY) ломаются при stack — скрываем,
+    лестница на всю ширину/высоту вкладки.
+  */
+  body.page-bot.bot-m-mode .dash-book {
+    max-height: none;
+    width: 100%;
+    min-height: 0;
+    flex: 1 1 auto;
+    display: flex;
+    flex-direction: column;
+  }
+  body.page-bot.bot-m-mode .dash-book .book-ms-body,
+  body.page-bot.bot-m-mode .dash-book.mode-ms-full .book-ms-body {
+    flex-direction: column !important;
+    max-height: none !important;
+    flex: 1 1 auto;
+    min-height: 0;
+    width: 100%;
+  }
+  /* Footprint / принты / tape — только мешают на узком экране */
+  body.page-bot.bot-m-mode .dash-book.mode-ms-full .book-clusters,
+  body.page-bot.bot-m-mode .dash-book.mode-ms-full .book-prints,
+  body.page-bot.bot-m-mode .dash-book.mode-ms-full .book-tape {
+    display: none !important;
+    flex: 0 0 0 !important;
+    width: 0 !important;
+    min-width: 0 !important;
+    max-width: 0 !important;
+    height: 0 !important;
+    max-height: 0 !important;
+    overflow: hidden !important;
+    border: 0 !important;
+    padding: 0 !important;
+  }
+  body.page-bot.bot-m-mode .dash-book.mode-ms-full .book-core,
+  body.page-bot.bot-m-mode .dash-book .book-core {
+    flex: 1 1 auto !important;
+    width: 100% !important;
+    min-width: 0 !important;
+    max-width: none !important;
+    border-left: 0 !important;
+    border-right: 0 !important;
+  }
+  /* Шапка и строки: одинаковая сетка, цена не сжимается в 33px */
+  body.page-bot.bot-m-mode .dash-book .dash-book-cols,
+  body.page-bot.bot-m-mode .dash-book .book-row {
+    grid-template-columns: minmax(0, 1fr) minmax(4.5em, auto);
+    padding-left: 12px;
+    padding-right: 12px;
+  }
+  body.page-bot.bot-m-mode .dash-book .dash-book-cols {
+    padding-top: 8px;
+    padding-bottom: 6px;
+    font-size: 0.72rem;
+  }
+  body.page-bot.bot-m-mode .dash-book .book-row {
+    font-size: 0.88rem;
+  }
+  body.page-bot.bot-m-mode .dash-book .book-px {
+    text-align: right;
+    min-width: 4.5em;
+  }
+  body.page-bot.bot-m-mode .dash-book-head {
+    flex-wrap: wrap;
+    gap: 6px;
+    flex: 0 0 auto;
+  }
+  body.page-bot.bot-m-mode .dash-book-head .muted {
+    flex: 1 1 100%;
+    font-size: 0.72rem;
+  }
+  /* Компактная шапка: больше места под активную вкладку */
+  body.page-bot.bot-m-mode .top {
+    flex-direction: column;
+    align-items: stretch;
+    gap: 6px;
+    padding: 8px 12px 8px;
+  }
+  body.page-bot.bot-m-mode .top > .row:first-child {
+    flex-wrap: wrap;
+    gap: 6px 8px;
+  }
+  body.page-bot.bot-m-mode .brand {
+    font-size: 0.95rem;
+    max-width: 100%;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  body.page-bot.bot-m-mode .bot-vitals {
+    display: none; /* метрики круга — в логе; на мобилке только шумят */
+  }
+  body.page-bot.bot-m-mode .brand-sep {
+    display: none;
+  }
+  body.page-bot.bot-m-mode .bot-header-actions {
+    gap: 6px;
+  }
+  body.page-bot.bot-m-mode .bot-header-actions .btn.secondary {
+    padding: 8px 10px;
+    font-size: 0.75rem;
+    flex: 1 1 auto;
+  }
+  body.page-bot.bot-m-mode #btn-universe,
+  body.page-bot.bot-m-mode #btn-scan {
+    display: none; /* доступны через «⋯» на широком — на мобилке уводим в more */
+  }
 }
 .bot-side-panel {
   display: flex;
@@ -3002,6 +3220,14 @@ body.cards-hide-be .trade-card-levels .lvl-be { display: none; }
   border: 1px solid #1e2329;
   background: #0b0e11;
 }
+.card-modal-chart img.card-modal-book {
+  margin-top: 10px;
+  max-height: 420px;
+}
+.card-modal-book-cap {
+  margin: 6px 2px 0;
+  font-size: 0.75rem;
+}
 .card-modal-info {
   padding: 18px 18px 16px;
 }
@@ -3381,6 +3607,46 @@ input, select, textarea, .sym-search, .sym-search input,
   box-shadow: none;
 }
 
+/* Меню «⋯» в шапке бота */
+.bot-more {
+  position: relative;
+  flex-shrink: 0;
+}
+.bot-more-menu {
+  position: absolute;
+  right: 0;
+  top: calc(100% + 6px);
+  z-index: 30;
+  min-width: 200px;
+  padding: 6px;
+  border-radius: 10px;
+  border: 1px solid var(--line);
+  background: #12171e;
+  box-shadow: 0 12px 28px rgba(0, 0, 0, 0.45);
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+.bot-more-menu[hidden] { display: none !important; }
+.bot-more-menu a,
+.bot-more-menu .bot-more-action {
+  display: block;
+  width: 100%;
+  text-align: left;
+  border: 0;
+  background: transparent;
+  color: var(--text);
+  text-decoration: none;
+  padding: 10px 12px;
+  border-radius: 8px;
+  font-size: 0.88rem;
+  cursor: pointer;
+}
+.bot-more-menu a:hover,
+.bot-more-menu .bot-more-action:hover {
+  background: #1c2430;
+}
+
 /* Блок Запуск/Стоп: статус рядом с кнопками, активна только нужная */
 .bot-run {
   display: inline-flex;
@@ -3477,40 +3743,325 @@ input, select, textarea, .sym-search, .sym-search input,
   text-overflow: ellipsis;
 }
 
-/* Меню «⋯» — второстепенные ссылки */
-.bot-more { position: relative; display: inline-flex; }
-.bot-more-btn {
-  min-width: 2.25rem;
-  padding-left: 10px;
-  padding-right: 10px;
-  font-size: 1.15rem;
-  line-height: 1;
-  letter-spacing: 0.05em;
+/* Ссылки бота на /bots — рядом с Запуск/Стоп, без меню «⋯» */
+.bot-card-actions {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  flex-shrink: 0;
+  max-width: min(100%, 36rem);
+  justify-content: flex-end;
 }
-.bot-more-menu {
-  position: absolute;
-  right: 0;
-  top: calc(100% + 4px);
-  z-index: 40;
-  min-width: 11rem;
-  display: flex;
-  flex-direction: column;
-  background: #12171e;
-  border: 1px solid var(--line);
-  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.45);
-}
-.bot-more-menu[hidden] { display: none !important; }
-.bot-more-menu a {
-  display: block;
-  padding: 10px 14px;
-  color: var(--text);
+.bot-card-actions .btn {
   text-decoration: none;
-  border-bottom: 1px solid var(--line);
   white-space: nowrap;
+  padding: 8px 10px;
+  font-size: 0.82rem;
 }
-.bot-more-menu a:last-child { border-bottom: 0; }
-.bot-more-menu a:hover { background: #1a2330; color: var(--accent); }
 
 .bot-header-actions { gap: 8px; }
 .bot-card .bot-run { flex-shrink: 0; }
-.bot-card .bot-more { flex-shrink: 0; margin-left: 4px; }
+.bot-card .bot-card-actions { margin-left: 4px; }
+
+/* Узкий экран: кнопки под статусом, не ломают заголовок */
+@media (max-width: 960px) {
+  .bot-card {
+    flex-wrap: wrap;
+  }
+  .bot-card-main {
+    flex: 1 1 100%;
+  }
+  .bot-card .bot-run,
+  .bot-card .bot-card-actions {
+    margin-left: 0;
+  }
+  .bot-card-actions {
+    max-width: 100%;
+    justify-content: flex-start;
+  }
+}
+
+/* ========== Мобильные / кроссбраузер ==========
+   Телефоны + Safari iOS + Firefox: шапка, карточки, модалка, график, safe-area. */
+@supports (height: 100dvh) {
+  body.page-dashboard,
+  body.page-bot {
+    height: 100dvh;
+  }
+}
+
+@media (max-width: 720px) {
+  .top {
+    padding: 10px 48px 10px 12px;
+    align-items: center;
+    gap: 8px;
+    flex-wrap: wrap;
+  }
+  /* Подзаголовок шапки прячем — на 390px съедает место у нав */
+  .top > .muted {
+    display: none;
+  }
+  .top > .row {
+    min-width: 0;
+    flex: 1 1 auto;
+  }
+  /* Нав скроллится горизонтально, не ломает ширину экрана */
+  .main-nav {
+    flex-wrap: nowrap;
+    overflow-x: auto;
+    -webkit-overflow-scrolling: touch;
+    scrollbar-width: none;
+    max-width: 100%;
+    padding-bottom: 2px;
+  }
+  .main-nav::-webkit-scrollbar { display: none; }
+  .nav-link {
+    flex-shrink: 0;
+    padding: 8px 10px;
+    font-size: 0.82rem;
+  }
+  .nav-gear {
+    right: max(8px, env(safe-area-inset-right));
+    width: 40px;
+    height: 40px;
+  }
+  .wrap {
+    padding: 12px 12px calc(24px + env(safe-area-inset-bottom, 0px));
+  }
+  /* Карточки /bots: крупные зоны нажатия */
+  .bot-card {
+    padding: 12px;
+    gap: 10px;
+  }
+  .bot-card-actions .btn,
+  .bot-run .btn,
+  .btn {
+    min-height: 40px;
+    padding: 10px 12px;
+  }
+  .bot-meta .pill {
+    font-size: 0.7rem;
+  }
+  body.page-dashboard {
+    overflow: auto;
+    -webkit-overflow-scrolling: touch;
+  }
+  .dash {
+    min-height: 70vh;
+  }
+  /* bot-m-mode сам управляет высотой; без лишних min-height на layout */
+  body.page-bot.bot-m-mode .bot-layout {
+    min-height: 0;
+  }
+  /* Карточки сделок: одна колонка, модалка почти fullscreen */
+  .cards-page {
+    padding: 12px 12px calc(20px + env(safe-area-inset-bottom, 0px));
+  }
+  .cards-grid {
+    grid-template-columns: 1fr;
+    gap: 10px;
+  }
+  .card-modal {
+    padding: 0;
+    align-items: stretch;
+  }
+  .card-modal-dialog {
+    width: 100%;
+    max-width: 100%;
+    height: 100%;
+    max-height: 100%;
+    max-height: 100dvh;
+    border-radius: 0;
+    padding-bottom: env(safe-area-inset-bottom, 0px);
+  }
+  .card-modal-close {
+    top: max(8px, env(safe-area-inset-top, 0px));
+    right: max(8px, env(safe-area-inset-right, 0px));
+    width: 40px;
+    height: 40px;
+  }
+  .card-modal-chart {
+    padding: 10px;
+  }
+  .card-modal-chart img {
+    max-height: min(42vh, 280px);
+  }
+  .card-modal-chart img.card-modal-book {
+    max-height: min(50vh, 360px);
+  }
+  .card-modal-info {
+    padding: 14px 14px calc(16px + env(safe-area-inset-bottom, 0px));
+  }
+  .card-modal-dl {
+    grid-template-columns: 1fr;
+  }
+  .card-modal-actions {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px;
+  }
+  .card-modal-actions .btn {
+    flex: 1 1 auto;
+    min-height: 44px;
+  }
+  /* Настройки: липкие кнопки не перекрывают home-indicator */
+  .settings-actions-sticky {
+    bottom: 0;
+    padding-bottom: calc(12px + env(safe-area-inset-bottom, 0px));
+  }
+  /* Таблицы / JSON — горизонтальный скролл вместо ломки layout */
+  .panel,
+  .settings-block,
+  pre,
+  textarea,
+  .tg-recipients-box {
+    max-width: 100%;
+  }
+  textarea,
+  input,
+  select {
+    font-size: 16px; /* iOS: без автозума при фокусе */
+  }
+}
+
+/* Очень узкие телефоны */
+@media (max-width: 400px) {
+  .bot-title { font-size: 0.95rem; }
+  .bal-pill { font-size: 0.68rem; }
+  .bot-card-actions .btn { padding: 8px 9px; font-size: 0.78rem; }
+}
+
+/* LLM Analyst: выбор индикаторов галочками (каталог ~160 шт.) */
+.llm-ind-field {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin: 8px 0 4px;
+}
+.llm-ind-field > .field-label {
+  color: var(--muted);
+  font-size: 0.8rem;
+  font-weight: 500;
+}
+.llm-ind-picker {
+  border: 1px solid var(--border, #2a3140);
+  border-radius: 8px;
+  background: var(--panel-2, rgba(255, 255, 255, 0.03));
+  overflow: hidden;
+}
+.llm-ind-toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  padding: 8px 10px;
+  border-bottom: 1px solid var(--border, #2a3140);
+}
+.llm-ind-toolbar input[type="search"] {
+  flex: 1 1 160px;
+  min-width: 140px;
+  height: 34px;
+  margin: 0;
+}
+.llm-ind-toolbar #f-llm-ind-count {
+  font-size: 0.78rem;
+  white-space: nowrap;
+}
+.llm-ind-toolbar .btn {
+  height: 34px;
+  padding: 0 10px;
+  font-size: 0.78rem;
+}
+.llm-ind-list {
+  max-height: 280px;
+  overflow: auto;
+  padding: 6px 8px 10px;
+}
+.llm-ind-group {
+  margin-top: 8px;
+}
+.llm-ind-group:first-child {
+  margin-top: 2px;
+}
+.llm-ind-group-head {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  width: 100%;
+  border: 0;
+  background: transparent;
+  color: var(--muted);
+  font-size: 0.75rem;
+  font-weight: 600;
+  text-transform: uppercase;
+  letter-spacing: 0.03em;
+  padding: 4px 2px;
+  cursor: pointer;
+  text-align: left;
+}
+.llm-ind-group-head:hover {
+  color: var(--text);
+}
+.llm-ind-group-head .llm-ind-chevron {
+  display: inline-block;
+  width: 0.7em;
+  transition: transform 0.15s ease;
+}
+.llm-ind-group.is-collapsed .llm-ind-chevron {
+  transform: rotate(-90deg);
+}
+.llm-ind-group.is-collapsed .llm-ind-grid {
+  display: none;
+}
+.llm-ind-group-meta {
+  font-weight: 500;
+  text-transform: none;
+  letter-spacing: 0;
+  opacity: 0.75;
+  margin-left: 4px;
+}
+.llm-ind-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(180px, 1fr));
+  gap: 2px 8px;
+  padding: 2px 0 4px;
+}
+.llm-ind-item {
+  display: flex;
+  align-items: flex-start;
+  gap: 6px;
+  margin: 0;
+  padding: 4px 4px;
+  border-radius: 4px;
+  font-size: 0.8rem;
+  color: var(--text);
+  cursor: pointer;
+  line-height: 1.25;
+}
+.llm-ind-item:hover {
+  background: rgba(255, 255, 255, 0.04);
+}
+.llm-ind-item input {
+  margin: 2px 0 0;
+  flex: 0 0 auto;
+  width: auto !important;
+  height: auto !important;
+  accent-color: #3d9cf0;
+}
+.llm-ind-item .llm-ind-title {
+  min-width: 0;
+}
+.llm-ind-item .llm-ind-id {
+  display: block;
+  font-size: 0.68rem;
+  color: var(--muted);
+  word-break: break-all;
+}
+.llm-ind-item.is-hidden {
+  display: none;
+}
+.llm-ind-empty {
+  padding: 12px 4px;
+  font-size: 0.8rem;
+}

@@ -223,6 +223,31 @@ class BotsRepository:
                         ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4
                         """
                     )
+                    # История OpenRouter-запросов LLM-аналитика (как bot_llm_logs на старой platform).
+                    cur.execute(
+                        """
+                        CREATE TABLE IF NOT EXISTS bot_llm_logs (
+                            id VARCHAR(32) PRIMARY KEY,
+                            bot_id VARCHAR(32) NOT NULL,
+                            instrument VARCHAR(64) NULL,
+                            provider VARCHAR(32) NOT NULL DEFAULT 'openrouter',
+                            model VARCHAR(128) NULL,
+                            status VARCHAR(16) NOT NULL DEFAULT 'ok',
+                            latency_ms INT NULL,
+                            request_json MEDIUMTEXT NULL,
+                            response_text MEDIUMTEXT NULL,
+                            usage_json TEXT NULL,
+                            error_message TEXT NULL,
+                            chart_levels_json MEDIUMTEXT NULL,
+                            side VARCHAR(16) NULL,
+                            confidence DOUBLE NULL,
+                            created_at DOUBLE NOT NULL,
+                            KEY idx_llm_logs_bot_created (bot_id, created_at),
+                            KEY idx_llm_logs_bot_status (bot_id, status, created_at),
+                            KEY idx_llm_logs_created (created_at)
+                        ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4
+                        """
+                    )
                 conn.commit()
             finally:
                 conn.close()
@@ -333,10 +358,24 @@ class BotsRepository:
                     """
                 )
                 open_rows = cur.fetchall() or []
+                # Реализованный PnL за всё время — для эмулируемого баланса на /bots
+                # (без live MTM открытых: иначе N× last_price на каждый обзор).
+                cur.execute(
+                    """
+                    SELECT bot_id, COALESCE(SUM(pnl_usdt), 0) AS realized_pnl
+                    FROM trades
+                    WHERE status = 'closed' AND pnl_usdt IS NOT NULL
+                    GROUP BY bot_id
+                    """
+                )
+                pnl_rows = cur.fetchall() or []
         finally:
             conn.close()
         wr_map = {r["bot_id"]: r for r in wr_rows}
         open_map = {r["bot_id"]: int(r.get("open_count") or 0) for r in open_rows}
+        realized_map = {
+            r["bot_id"]: float(r.get("realized_pnl") or 0.0) for r in pnl_rows
+        }
         out: list[dict[str, Any]] = []
         for row in bots:
             settings = BotSettings.model_validate_json(row["settings_json"])
@@ -344,6 +383,12 @@ class BotsRepository:
             wins = int(w.get("wins") or 0)
             losses = int(w.get("losses") or 0)
             tot = wins + losses
+            start = float(getattr(settings.risk, "starting_balance_usdt", 100.0) or 100.0)
+            if start <= 0:
+                start = 100.0
+            realized = float(realized_map.get(row["id"], 0.0))
+            equity = start + realized
+            equity_pct = ((equity - start) / start) * 100.0 if start > 0 else 0.0
             out.append(
                 {
                     "id": row["id"],
@@ -358,6 +403,11 @@ class BotsRepository:
                     "wins": wins,
                     "losses": losses,
                     "winrate": round(100.0 * wins / tot, 1) if tot else None,
+                    # Эмулируемый баланс (старт + Σ closed PnL; без MTM открытых)
+                    "starting_balance_usdt": round(start, 4),
+                    "realized_pnl_usdt": round(realized, 4),
+                    "equity_usdt": round(equity, 4),
+                    "equity_pct": round(equity_pct, 2),
                 }
             )
         return out
@@ -1065,6 +1115,142 @@ class BotsRepository:
             scanned_symbols=list(scanned),
             recent_signals=[parse_bot_signal(s) for s in signals_raw if isinstance(s, dict)],
         )
+
+    def insert_llm_log(
+        self,
+        *,
+        bot_id: str,
+        instrument: str | None = None,
+        provider: str = "openrouter",
+        model: str | None = None,
+        status: str = "ok",
+        latency_ms: int | None = None,
+        request_json: dict[str, Any] | None = None,
+        response_text: str | None = None,
+        usage_json: dict[str, Any] | None = None,
+        error_message: str | None = None,
+        chart_levels_json: dict[str, Any] | None = None,
+        side: str | None = None,
+        confidence: float | None = None,
+    ) -> str:
+        """Записать строку bot_llm_logs. Возвращает id."""
+        log_id = str(uuid.uuid4())[:12]
+        now = time.time()
+        with self._lock:
+            conn = self._connect()
+            try:
+                with conn.cursor() as cur:
+                    cur.execute(
+                        """
+                        INSERT INTO bot_llm_logs (
+                            id, bot_id, instrument, provider, model, status,
+                            latency_ms, request_json, response_text, usage_json,
+                            error_message, chart_levels_json, side, confidence, created_at
+                        ) VALUES (
+                            %s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s
+                        )
+                        """,
+                        (
+                            log_id,
+                            bot_id,
+                            (instrument or "")[:64] or None,
+                            (provider or "openrouter")[:32],
+                            (model or "")[:128] or None,
+                            (status or "ok")[:16],
+                            int(latency_ms) if latency_ms is not None else None,
+                            json.dumps(request_json, ensure_ascii=False)
+                            if request_json is not None
+                            else None,
+                            response_text,
+                            json.dumps(usage_json, ensure_ascii=False)
+                            if usage_json is not None
+                            else None,
+                            error_message,
+                            json.dumps(chart_levels_json, ensure_ascii=False)
+                            if chart_levels_json is not None
+                            else None,
+                            (side or "")[:16] or None,
+                            float(confidence) if confidence is not None else None,
+                            now,
+                        ),
+                    )
+                conn.commit()
+            finally:
+                conn.close()
+        return log_id
+
+    def list_llm_logs(
+        self,
+        bot_id: str,
+        *,
+        limit: int = 50,
+        instrument: str | None = None,
+    ) -> list[dict[str, Any]]:
+        """История LLM-запросов бота (новые сверху)."""
+        limit = max(1, min(200, int(limit or 50)))
+        conn = self._connect()
+        try:
+            with conn.cursor() as cur:
+                if instrument:
+                    cur.execute(
+                        """
+                        SELECT * FROM bot_llm_logs
+                        WHERE bot_id=%s AND instrument=%s
+                        ORDER BY created_at DESC LIMIT %s
+                        """,
+                        (bot_id, str(instrument).upper(), limit),
+                    )
+                else:
+                    cur.execute(
+                        """
+                        SELECT * FROM bot_llm_logs
+                        WHERE bot_id=%s
+                        ORDER BY created_at DESC LIMIT %s
+                        """,
+                        (bot_id, limit),
+                    )
+                rows = cur.fetchall() or []
+            return [self._row_to_llm_log(r) for r in rows]
+        finally:
+            conn.close()
+
+    def latest_llm_log(
+        self, bot_id: str, *, instrument: str | None = None
+    ) -> dict[str, Any] | None:
+        rows = self.list_llm_logs(bot_id, limit=1, instrument=instrument)
+        return rows[0] if rows else None
+
+    @staticmethod
+    def _row_to_llm_log(row: Mapping[str, Any]) -> dict[str, Any]:
+        def _json(raw: Any) -> Any:
+            if raw is None or raw == "":
+                return None
+            if isinstance(raw, (dict, list)):
+                return raw
+            try:
+                return json.loads(raw)
+            except (TypeError, json.JSONDecodeError):
+                return None
+
+        return {
+            "id": row["id"],
+            "bot_id": row["bot_id"],
+            "instrument": row.get("instrument"),
+            "provider": row.get("provider") or "openrouter",
+            "model": row.get("model"),
+            "status": row.get("status") or "ok",
+            "latency_ms": row.get("latency_ms"),
+            "request": _json(row.get("request_json")),
+            "response_text": row.get("response_text"),
+            "usage": _json(row.get("usage_json")),
+            "error_message": row.get("error_message"),
+            "chart_levels": _json(row.get("chart_levels_json")),
+            "side": row.get("side"),
+            "confidence": (
+                float(row["confidence"]) if row.get("confidence") is not None else None
+            ),
+            "created_at": float(row["created_at"]) if row.get("created_at") is not None else None,
+        }
 
     def get_platform_settings(self) -> dict[str, Any]:
         """Читает singleton id=1; пусто → дефолт 30 суток и запись в БД."""

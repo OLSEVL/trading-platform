@@ -498,6 +498,7 @@ def llm_analyze(
             hybrid_source_signal=hybrid,
             indicator_ids=ind_ids,
             scanner=_scanner(request),
+            repo=_repo(request),
         )
     )
     if not result.get("ok"):
@@ -506,7 +507,40 @@ def llm_analyze(
         if "OPENROUTER_API_KEY" in err or "не задан" in err:
             raise HTTPException(503, err)
         raise HTTPException(502, err)
+    # Свечи для PNG — только внутренние; в API отдаём chart_levels
+    result.pop("_candles_for_chart", None)
     return result
+
+
+@router.get("/bots/{bot_id}/llm/logs")
+def llm_logs(
+    bot_id: str,
+    request: Request,
+    limit: int = 50,
+    instrument: str | None = None,
+) -> dict[str, Any]:
+    """История запросов OpenRouter (таблица bot_llm_logs)."""
+    bot = _repo(request).get(bot_id)
+    if bot is None:
+        raise HTTPException(404, "bot not found")
+    rows = _repo(request).list_llm_logs(
+        bot_id, limit=limit, instrument=(instrument or None)
+    )
+    return {"ok": True, "logs": rows, "total": len(rows)}
+
+
+@router.get("/bots/{bot_id}/llm/logs/latest")
+def llm_log_latest(
+    bot_id: str,
+    request: Request,
+    instrument: str | None = None,
+) -> dict[str, Any]:
+    """Последний LLM-лог (для оверлея chart_levels на графике бота)."""
+    bot = _repo(request).get(bot_id)
+    if bot is None:
+        raise HTTPException(404, "bot not found")
+    row = _repo(request).latest_llm_log(bot_id, instrument=instrument)
+    return {"ok": True, "log": row}
 
 
 @router.post("/bots/{bot_id}/select-symbol", response_model=BotRecord)
@@ -1047,6 +1081,8 @@ def list_trade_cards(bot_id: str, request: Request, thumbs: int = 1) -> dict[str
         if focus:
             show_url += f"&focus={focus}"
         chart_url = f"/api/bots/{bot_id}/cards/{trade.id}/chart?tf={tf}"
+        # Стакан с аннотациями стены/entry/SL/TP — для модалки карточки
+        orderbook_url = f"/api/bots/{bot_id}/cards/{trade.id}/orderbook"
         fee = float(getattr(risk, "taker_fee_rate", 0.00055) or 0.00055)
         thumb = (
             _thumb_for_trade(request, trade, tf, fee_rate=fee) if thumbs else None
@@ -1062,6 +1098,7 @@ def list_trade_cards(bot_id: str, request: Request, thumbs: int = 1) -> dict[str
                 show_url=show_url,
                 chart_thumb_data_uri=thumb,
                 chart_url=chart_url,
+                orderbook_url=orderbook_url,
             )
         )
 
@@ -1079,6 +1116,101 @@ def list_trade_cards(bot_id: str, request: Request, thumbs: int = 1) -> dict[str
     )
 
 
+def _signal_proxy_for_trade(trade: Any) -> Any:
+    """Лёгкий объект сигнала из сделки: label/strategy + попытка вытащить wall из label.
+
+    Нужен для PNG стакана/графика в карточке (полные Rdn*-поля в trades не хранятся).
+    """
+    from types import SimpleNamespace
+
+    label = str(trade.signal_label or "")
+    wall_price = 0.0
+    book_side = ""
+    # Типичные label: "wall bid 99.96", "spoof ask 1.23", "knife↓ move=..."
+    try:
+        parts = label.replace("→", " ").replace("↑", " ").replace("↓", " ").split()
+        for i, p in enumerate(parts):
+            if p in ("bid", "ask") and i + 1 < len(parts):
+                book_side = p
+                wall_price = float(parts[i + 1])
+                break
+            if p not in ("wall", "spoof", "knife", "pull", "sweep", "tl", "ibreak", "vol:") and i == len(parts) - 1:
+                try:
+                    wall_price = float(p)
+                except ValueError:
+                    pass
+    except (TypeError, ValueError, IndexError):
+        wall_price = 0.0
+    return SimpleNamespace(
+        symbol=trade.symbol,
+        strategy_id=trade.strategy_id or "manual",
+        signal_type=trade.strategy_id or "",
+        side=trade.side,
+        close=float(trade.entry_price or 0),
+        signal_timestamp=int(trade.entry_bar_time or trade.entry_ts or 0),
+        label=label,
+        confidence=0.0,
+        sl=trade.sl,
+        tp=trade.tp,
+        wall_price=wall_price,
+        wall_size=0.0,
+        book_side=book_side,
+        stall_price=0.0,
+        level_price=wall_price if str(trade.strategy_id or "").startswith("rdn_impulse") else 0.0,
+        zone_low=0.0,
+        zone_high=0.0,
+        move24h_pct=0.0,
+        touch_count=0,
+        target_price=0.0,
+        burst_sec=0.0,
+        sub_pattern="",
+        discount_pct=0.0,
+        emoji="",
+        color="green" if trade.side == "long" else "red",
+        lvl_labels=[],
+        lvl_zones=[],
+        is_prev=False,
+        kind="profile",
+        entry_regime="card",
+    )
+
+
+@router.get("/bots/{bot_id}/cards/{trade_id}/orderbook")
+def trade_card_orderbook(bot_id: str, trade_id: str, request: Request):
+    """PNG стакана с легендой триггера для модалки карточки."""
+    from fastapi.responses import Response
+
+    from impulse_platform.notify.orderbook_png import render_orderbook_png
+
+    bot = _repo(request).get(bot_id)
+    if bot is None:
+        raise HTTPException(404, "bot not found")
+    trade = _repo(request).get_trade(trade_id)
+    if trade is None or trade.bot_id != bot_id:
+        raise HTTPException(404, "trade not found")
+
+    try:
+        book = _bybit(request).fetch_orderbook(trade.symbol, limit=50)
+    except Exception as exc:  # noqa: BLE001
+        raise HTTPException(502, f"orderbook unavailable: {exc}") from exc
+
+    sig = _signal_proxy_for_trade(trade)
+    png = render_orderbook_png(
+        book,
+        sig,
+        entry=float(trade.entry_price) if trade.entry_price else None,
+        sl=float(trade.sl) if trade.sl is not None else None,
+        tp=float(trade.tp) if trade.tp is not None else None,
+    )
+    if not png:
+        raise HTTPException(503, "orderbook png unavailable (Pillow?)")
+    return Response(
+        content=png,
+        media_type="image/png",
+        headers={"Cache-Control": "no-store"},
+    )
+
+
 @router.get("/bots/{bot_id}/cards/{trade_id}/chart")
 def trade_card_chart(
     bot_id: str,
@@ -1089,7 +1221,6 @@ def trade_card_chart(
     """PNG-график для модалки карточки (Pillow)."""
     from fastapi.responses import Response
 
-    from impulse_platform.domain import ImpulseSignal
     from impulse_platform.notify.telegram import render_chart_png
 
     bot = _repo(request).get(bot_id)
@@ -1101,17 +1232,7 @@ def trade_card_chart(
 
     interval = str(tf or bot.settings.timeframe or "1")
     candles = _candles_for_card(request, trade.symbol, interval, limit=120)
-    signal = ImpulseSignal(
-        symbol=trade.symbol,
-        strategy_id=trade.strategy_id or "manual",
-        kind="profile",
-        color="green" if trade.side == "long" else "red",
-        side=trade.side,  # type: ignore[arg-type]
-        entry_regime="manual",
-        close=float(trade.entry_price or 0),
-        signal_timestamp=int(trade.entry_bar_time or trade.entry_ts or 0),
-        label=trade.signal_label or "",
-    )
+    signal = _signal_proxy_for_trade(trade)
     # Модалка: заливка SL/TP + линия BE с бара входа, как на основном графике.
     from impulse_platform.risk.breakeven import break_even_price
 

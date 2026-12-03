@@ -136,15 +136,22 @@ async def lifespan(app: FastAPI):
         if b.status == "running":
             app.state.scanner.log(b.id, "Resume: процесс перезапущен, продолжаем скан", "warn")
             app.state.scanner.start(b.id)
-    # Фоновый getUpdates для inline-кнопок LLM-аналитика
+    # Очередь OpenRouter-задач (Telegram / гибрид) — до поллера
+    from impulse_platform.llm_analyst import jobs as llm_jobs
     from impulse_platform.llm_analyst.poller import TelegramLlmPoller
 
+    llm_jobs.start(max_workers=4)
+    # Фоновый getUpdates для inline-кнопок LLM-аналитика
     app.state.telegram_llm_poller = TelegramLlmPoller(app.state)
     app.state.telegram_llm_poller.start()
     yield
-    # При остановке uvicorn: poller → скан → WS → сброс feather dirty → REST pool
+    # При остановке uvicorn: poller → очередь LLM → скан → WS → feather → REST
     try:
         app.state.telegram_llm_poller.stop()
+    except Exception:  # noqa: BLE001
+        pass
+    try:
+        llm_jobs.stop(wait=False)
     except Exception:  # noqa: BLE001
         pass
     app.state.scanner.stop_all()
@@ -241,7 +248,8 @@ def bot_analytics_pairs_page(bot_id: str) -> FileResponse:
 def bot_settings_page(bot_id: str) -> FileResponse:
     """Настройки одного бота — отдельный URL, без графика (bot-settings.html)."""
     _ = bot_id  # id читает фронт из pathname
-    return FileResponse(STATIC_DIR / "bot-settings.html")
+    # no-store: иначе браузер держит старый HTML без чекбоксов индикаторов LLM
+    return FileResponse(STATIC_DIR / "bot-settings.html", headers=_HTML_NO_STORE)
 
 
 @app.get("/bots/{bot_id}/log")

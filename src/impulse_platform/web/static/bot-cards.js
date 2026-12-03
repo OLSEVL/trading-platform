@@ -466,6 +466,26 @@
         img.alt = "График недоступен";
       }
     }
+    // Стакан с аннотациями триггера (отдельный PNG)
+    const bookImg = $("card-modal-book-img");
+    const bookCap = $("card-modal-book-cap");
+    const bookUrl = card.orderbook_url || "";
+    if (bookImg) {
+      if (bookUrl) {
+        bookImg.hidden = false;
+        if (bookCap) bookCap.hidden = false;
+        bookImg.alt = "Стакан и триггер";
+        bookImg.onerror = () => {
+          bookImg.hidden = true;
+          if (bookCap) bookCap.hidden = true;
+        };
+        bookImg.src = bookUrl + (bookUrl.includes("?") ? "&" : "?") + "t=" + Date.now();
+      } else {
+        bookImg.hidden = true;
+        bookImg.removeAttribute("src");
+        if (bookCap) bookCap.hidden = true;
+      }
+    }
 
     modal.hidden = false;
     modal.setAttribute("aria-hidden", "false");

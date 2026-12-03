@@ -3,9 +3,9 @@
 <html lang="ru">
 <head>
   <meta charset="utf-8" />
-  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
   <title>Боты · Trading</title>
-  <link rel="stylesheet" href="/static/app.css?v=ui-flat2" />
+  <link rel="stylesheet" href="/static/app.css?v=mobile1" />
 </head>
 <body>
   <header class="top">
@@ -65,6 +65,19 @@
         }
         const openN = Number(b.open_count) || 0;
         const openHtml = `<span class="pill open-pill${openN > 0 ? ' open-pill-on' : ''}" title="Сделки в работе">${openN} в работе</span>`;
+        // Эмулируемый баланс = старт + Σ closed PnL (без live MTM открытых)
+        const equity = Number(b.equity_usdt);
+        const eqPct = Number(b.equity_pct);
+        const startBal = Number(b.starting_balance_usdt);
+        let balHtml = '<span class="pill bal-pill" title="Эмулируемый баланс">Баланс —</span>';
+        if (Number.isFinite(equity)) {
+          const pct = Number.isFinite(eqPct) ? eqPct : 0;
+          const sign = pct > 0 ? "+" : "";
+          const cls = Number.isFinite(startBal) && equity > startBal
+            ? " bal-up"
+            : (Number.isFinite(startBal) && equity < startBal ? " bal-down" : "");
+          balHtml = `<span class="pill bal-pill${cls}" title="Старт ${Number.isFinite(startBal) ? startBal.toFixed(2) : "—"} + реализованный PnL (без MTM открытых)">Баланс ${equity.toFixed(2)} USDT (${sign}${pct.toFixed(2)}%)</span>`;
+        }
         const mode = String(b.trading_mode || "dry_run");
         return `
         <div class="bot-card" data-bot-id="${escapeHtml(b.id)}">
@@ -72,6 +85,7 @@
             <div class="bot-title">${escapeHtml(b.name)}</div>
             <div class="bot-meta">
               <span class="pill mode-pill mode-${escapeHtml(mode)}">${escapeHtml(modeLabel(mode))}</span>
+              ${balHtml}
               ${openHtml}
               <span class="muted">${b.pairs_count || 0} пар</span>
               <span class="muted">${escapeHtml(b.strategy || '')}</span>
@@ -79,33 +93,16 @@
             </div>
           </a>
           ${runControlsHtml(b)}
-          <div class="bot-more">
-            <button type="button" class="btn secondary bot-more-btn" aria-expanded="false" title="Ещё">⋯</button>
-            <div class="bot-more-menu" hidden>
-              <a href="/bots/${b.id}/backtest">Бэктест</a>
-              <a href="/bots/${b.id}/analytics/pairs">Аналитика пар</a>
-              <a href="/bots/${b.id}/cards">Карточки</a>
-              <a href="/bots/${b.id}/log">Лог</a>
-              <a href="/bots/${b.id}/settings">Настройки</a>
-            </div>
+          <!-- Все действия рядом с Запуск/Стоп — без меню «⋯» -->
+          <div class="bot-card-actions" aria-label="Ссылки бота">
+            <a class="btn secondary" href="/bots/${b.id}/backtest">Бэктест</a>
+            <a class="btn secondary" href="/bots/${b.id}/analytics/pairs">Аналитика пар</a>
+            <a class="btn secondary" href="/bots/${b.id}/cards">Карточки</a>
+            <a class="btn secondary" href="/bots/${b.id}/log">Лог</a>
+            <a class="btn secondary" href="/bots/${b.id}/settings">Настройки</a>
           </div>
         </div>`;
       }).join('') || '<p class="muted">Пока нет ботов — нажмите «Создать».</p>';
-
-      root.querySelectorAll('.bot-more').forEach((wrap) => {
-        const btn = wrap.querySelector('.bot-more-btn');
-        const menu = wrap.querySelector('.bot-more-menu');
-        if (!btn || !menu) return;
-        btn.onclick = (e) => {
-          e.preventDefault();
-          e.stopPropagation();
-          const open = menu.hidden;
-          root.querySelectorAll('.bot-more-menu').forEach((m) => { m.hidden = true; });
-          root.querySelectorAll('.bot-more-btn').forEach((b) => b.setAttribute('aria-expanded', 'false'));
-          menu.hidden = !open;
-          btn.setAttribute('aria-expanded', open ? 'true' : 'false');
-        };
-      });
 
       root.querySelectorAll('.bot-run [data-act]').forEach((btn) => {
         btn.onclick = async (e) => {
@@ -127,10 +124,6 @@
         };
       });
     }
-    document.addEventListener('click', () => {
-      document.querySelectorAll('.bot-more-menu').forEach((m) => { m.hidden = true; });
-      document.querySelectorAll('.bot-more-btn').forEach((b) => b.setAttribute('aria-expanded', 'false'));
-    });
     document.getElementById('btn-create').onclick = async () => {
       const bot = await (await fetch('/api/bots', {
         method: 'POST',

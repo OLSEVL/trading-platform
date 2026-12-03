@@ -110,7 +110,11 @@ def extract_assistant_content(response: dict[str, Any]) -> str | None:
 
 
 def list_models() -> list[dict[str, Any]]:
-    """Каталог моделей OpenRouter для UI select (id + name + pricing label)."""
+    """Каталог моделей OpenRouter для UI select.
+
+    Как на старой platform: id, name, pricing (USD/токен), pricing_label
+    (USD за 1M in/out) и готовый label для <option>.
+    """
     s = get_settings()
     base = (s.openrouter_base_url or "https://openrouter.ai/api/v1").rstrip("/")
     # /models большой — запасной таймаут
@@ -134,9 +138,79 @@ def list_models() -> list[dict[str, Any]]:
         if not mid:
             continue
         name = str(row.get("name") or "").strip() or mid
-        out.append({"id": mid, "name": name})
-    out.sort(key=lambda x: x["name"].lower())
+        pricing = _normalize_pricing(row.get("pricing") if isinstance(row.get("pricing"), dict) else None)
+        pricing_label = _format_pricing_label(pricing)
+        out.append(
+            {
+                "id": mid,
+                "name": name,
+                "pricing": pricing,
+                "pricing_label": pricing_label,
+                # Готовая подпись option: «Name — id · in $X/M · out $Y/M»
+                "label": _model_select_label(mid, name, pricing_label),
+            }
+        )
+    out.sort(key=lambda x: str(x["name"]).lower())
     return out
+
+
+def _normalize_pricing(raw: dict[str, Any] | None) -> dict[str, float | None] | None:
+    """OpenRouter pricing: USD за 1 токен (prompt/completion)."""
+    if not raw:
+        return None
+    prompt = _pricing_to_float(raw.get("prompt"))
+    completion = _pricing_to_float(raw.get("completion"))
+    if prompt is None and completion is None:
+        return None
+    return {"prompt": prompt, "completion": completion}
+
+
+def _pricing_to_float(value: Any) -> float | None:
+    if value is None or value == "":
+        return None
+    try:
+        return float(value)
+    except (TypeError, ValueError):
+        return None
+
+
+def _format_usd_per_million(usd_per_token: float | None) -> str:
+    if usd_per_token is None:
+        return "—"
+    per_m = float(usd_per_token) * 1_000_000
+    if per_m == 0.0:
+        return "$0"
+    if per_m >= 1:
+        s = f"{per_m:.2f}"
+    elif per_m >= 0.01:
+        s = f"{per_m:.3f}"
+    else:
+        s = f"{per_m:.4f}"
+    s = s.rstrip("0").rstrip(".")
+    return f"${s}"
+
+
+def _format_pricing_label(pricing: dict[str, float | None] | None) -> str:
+    """USD за 1M токенов: «in $X/M · out $Y/M» или «бесплатно»."""
+    if not pricing:
+        return ""
+    prompt = pricing.get("prompt")
+    completion = pricing.get("completion")
+    if prompt is None and completion is None:
+        return ""
+    if (prompt or 0.0) == 0.0 and (completion or 0.0) == 0.0:
+        return "бесплатно"
+    return (
+        f"in {_format_usd_per_million(prompt)}/M · "
+        f"out {_format_usd_per_million(completion)}/M"
+    )
+
+
+def _model_select_label(model_id: str, name: str, pricing_label: str) -> str:
+    label = f"{name} — {model_id}"
+    if pricing_label:
+        label = f"{label} · {pricing_label}"
+    return label
 
 
 def _normalize_content(content: Any) -> str:

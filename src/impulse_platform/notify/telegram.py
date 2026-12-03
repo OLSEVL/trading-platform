@@ -76,12 +76,18 @@ class TelegramNotifier:
         signal: ImpulseSignal,
         *,
         candles: list[dict[str, Any]] | None = None,
+        book: dict[str, Any] | None = None,
         send_chart: bool = True,
         chart_candles: int = 50,
         reply_markup: dict[str, Any] | None = None,
     ) -> bool:
         if not self.enabled:
             return False
+        from impulse_platform.notify.orderbook_png import (
+            render_orderbook_png,
+            signal_trigger_notes,
+        )
+
         color = getattr(signal, "color", None) or getattr(signal, "signal_type", "") or ""
         lvl = getattr(signal, "lvl_labels", None) or []
         emoji = getattr(signal, "emoji", None) or ""
@@ -106,6 +112,10 @@ class TelegramNotifier:
                 + f"\nLVL: {' '.join(lvl) or '—'}"
                 + (" · prev" if getattr(signal, "is_prev", False) else "")
             )
+        # Краткие «почему» — дублируют легенду на PNG стакана
+        notes = signal_trigger_notes(signal)
+        if notes:
+            text += "\n" + "\n".join(f"• {_escape_html(n)}" for n in notes[:6])
         # Кнопку вешаем на текст; PNG без markup (Telegram photo + keyboard тоже ок —
         # но текст надёжнее для callback).
         msg = self.broadcast_message(text, reply_markup=reply_markup)
@@ -114,6 +124,20 @@ class TelegramNotifier:
             png = render_chart_png(candles[-max(20, min(80, chart_candles)) :], signal)
             if png:
                 self.broadcast_photo(png, caption=f"{signal.symbol} {signal.label}")
+        # Вторая картинка — стакан с подписями стены/entry/SL/TP и легендой триггера
+        if ok and send_chart and book:
+            book_png = render_orderbook_png(
+                book,
+                signal,
+                entry=float(getattr(signal, "close", 0) or 0) or None,
+                sl=float(sl) if sl not in (None, 0, 0.0) else None,
+                tp=float(tp) if tp not in (None, 0, 0.0) else None,
+            )
+            if book_png:
+                self.broadcast_photo(
+                    book_png,
+                    caption=f"{signal.symbol} стакан · {signal.label or signal.strategy_id}",
+                )
         return ok
 
     def send_test(self, bot_name: str = "") -> dict[str, Any]:
@@ -446,6 +470,16 @@ def render_chart_png(
         if px is not None and float(px) > 0:
             highs.append(float(px))
             lows.append(float(px))
+    # Уровни триггера Rdn — чтобы стена/зона попали в масштаб оси
+    if signal is not None:
+        for attr in ("wall_price", "level_price", "stall_price", "zone_low", "zone_high", "target_price"):
+            try:
+                v = float(getattr(signal, attr, 0) or 0)
+            except (TypeError, ValueError):
+                continue
+            if v > 0:
+                highs.append(v)
+                lows.append(v)
     lo, hi = min(lows), max(highs)
     if hi <= lo:
         hi = lo + 1e-9
@@ -562,6 +596,58 @@ def render_chart_png(
             if zmin and zmax:
                 draw.line((pad, y(zmin), width - pad, y(zmin)), fill=(61, 156, 240, 255), width=1)
                 draw.line((pad, y(zmax), width - pad, y(zmax)), fill=(61, 156, 240, 255), width=1)
+
+    # Аннотации триггера на свечном PNG: стена / уровень / зона + короткие подписи
+    if signal is not None:
+        try:
+            from impulse_platform.notify.orderbook_png import _load_font
+
+            font_a = _load_font(12)
+        except Exception:  # noqa: BLE001
+            try:
+                font_a = ImageFont.load_default()
+            except Exception:  # noqa: BLE001
+                font_a = None
+
+        def _anno_line(price: float, rgb: tuple[int, int, int], tag: str) -> None:
+            if price <= 0:
+                return
+            # Не рисуем за пределами масштаба (уже расширен highs/lows выше — доп. цены
+            # могли не попасть; подстрахуемся clamp).
+            if price < lo or price > hi:
+                return
+            yy = y(price)
+            draw.line((pad, yy, width - pad, yy), fill=(*rgb, 200), width=1)
+            tw = 6 * len(tag) + 6
+            draw.rectangle((pad, yy - 12, pad + tw, yy - 1), fill=(11, 14, 17, 200))
+            draw.text((pad + 2, yy - 11), tag, fill=(*rgb, 255), font=font_a)
+
+        wall = float(getattr(signal, "wall_price", 0) or 0)
+        if wall > 0:
+            # Стену добавляем в масштаб, если её ещё нет
+            if wall < lo or wall > hi:
+                # пересчитать нельзя дёшево — просто clamp label у края
+                pass
+            _anno_line(wall, _COL_ENTRY, f"СТЕНА {wall:g}")
+        level = float(getattr(signal, "level_price", 0) or 0)
+        if level > 0:
+            _anno_line(level, (61, 156, 240), f"LVL {level:g}")
+        stall = float(getattr(signal, "stall_price", 0) or 0)
+        if stall > 0:
+            _anno_line(stall, (180, 120, 255), f"STALL {stall:g}")
+        zlo = float(getattr(signal, "zone_low", 0) or 0)
+        zhi = float(getattr(signal, "zone_high", 0) or 0)
+        if zlo > 0 and zhi > 0:
+            _anno_line(zlo, (61, 156, 240), "ZONE↓")
+            _anno_line(zhi, (61, 156, 240), "ZONE↑")
+        # Нижняя плашка: краткое «почему»
+        from impulse_platform.notify.orderbook_png import signal_trigger_notes
+
+        notes = signal_trigger_notes(signal)
+        if notes:
+            tip = notes[0][:70]
+            draw.rectangle((0, height - 18, width, height), fill=(18, 22, 28, 230))
+            draw.text((8, height - 14), tip, fill=(200, 205, 210, 255), font=font_a)
 
     buf = io.BytesIO()
     img.save(buf, format="PNG")

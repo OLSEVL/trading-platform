@@ -236,16 +236,21 @@ class LlmAnalystSettings(BaseModel):
 
     model_config = {"extra": "ignore"}
 
-    # OpenRouter model id (например openai/gpt-4.1-mini)
-    model: str = "openai/gpt-4.1-mini"
+    # OpenRouter model id (как на старом #15: openai/gpt-5.4-nano)
+    model: str = "openai/gpt-5.4-nano"
     temperature: float = 0.2
-    max_tokens: int = 900
+    max_tokens: int = 1600
     # Таймаут HTTP chat/completions (сек)
     timeout_sec: int = 120
     # Пусто → дефолтный промпт из llm_analyst.prompts
     system_prompt: str = ""
     # Краткий вердикт (4 строки) vs развёрнутый разбор
     short_prompt_mode: bool = True
+    # Просить блок ```chart_levels``` (PNG + оверлей UI). В кратком режиме
+    # дописывается секция к промпту; в полном — входит в default_system_prompt.
+    include_chart_levels: bool = True
+    # PNG-свечи в Telegram-ответе (как на старой platform)
+    telegram_send_chart: bool = True
     mtf_enabled: bool = True
     # Сколько закрытых баров уходит в LLM по каждому ТФ
     m1_take: int = 120
@@ -267,6 +272,13 @@ class LlmAnalystSettings(BaseModel):
     hybrid_publish: Literal["always", "agree_source", "long_short_only"] = "always"
     # Inline-кнопка «Доп. анализ» под ответом аналитика / гибрида
     telegram_llm_button_enabled: bool = True
+    # После выбора пары в Telegram сразу анализ (без шага «ваш вопрос?»)
+    telegram_skip_user_question: bool = False
+    # Сколько пар показывать в inline-меню (/start, /menu). all_linear режется до этого.
+    # При непустом universe.whitelist меню = whitelist (menu_top_n только как потолок).
+    menu_top_n: int = 60
+    # Писать строки в bot_llm_logs (история запросов OpenRouter)
+    llm_logs_enabled: bool = True
 
 
 class BotCredentials(BaseModel):

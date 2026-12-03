@@ -3,9 +3,9 @@
 <html lang="ru">
 <head>
   <meta charset="utf-8" />
-  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
   <title>Карточки · Trading</title>
-  <link rel="stylesheet" href="/static/app.css?v=ui-flat2" />
+  <link rel="stylesheet" href="/static/app.css?v=mobile1" />
 </head>
 <body class="page-cards">
   <header class="top">
@@ -49,6 +49,11 @@
       <div class="card-modal-body">
         <div class="card-modal-chart">
           <img id="card-modal-chart-img" alt="График сделки" />
+          <!-- Стакан с легендой: стена / mid / entry / SL / TP и почему HIT -->
+          <img id="card-modal-book-img" class="card-modal-book" alt="Стакан и триггер" hidden />
+          <p class="muted card-modal-book-cap" id="card-modal-book-cap" hidden>
+            Стакан: жёлтый = стена/плотность · красный asks · зелёный bids · справа легенда данных сигнала
+          </p>
         </div>
         <div class="card-modal-info">
           <h2 id="card-modal-title"></h2>
@@ -79,6 +84,6 @@
   </div>
 
   <script src="/static/nav.js?v=nav7"></script>
-  <script src="/static/bot-cards.js?v=chart-be-set1"></script>
+  <script src="/static/bot-cards.js?v=book-anno1"></script>
 </body>
 </html>

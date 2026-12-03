@@ -1310,10 +1310,18 @@ class BotScannerManager:
         except Exception:  # noqa: BLE001
             pass
 
-    def _maybe_telegram(self, bot, hit: BotSignal | ImpulseSignal, series: list) -> None:
+    def _maybe_telegram(
+        self,
+        bot,
+        hit: BotSignal | ImpulseSignal,
+        series: list,
+        *,
+        book: dict | None = None,
+    ) -> None:
         """HIT → Telegram всем recipients (primary + subscribers), как на platform.
 
         Если есть running llm_analyst — вешаем inline-кнопку «Доп. анализ нейросетью».
+        book — снимок стакана на момент HIT (для PNG с аннотациями триггера).
         """
         imp = bot.settings.impulse or {}
         if not imp.get("telegram_enabled"):
@@ -1324,6 +1332,15 @@ class BotScannerManager:
         if not tg.enabled:
             return
         candles = [c.model_dump() if hasattr(c, "model_dump") else c for c in series[-60:]]
+        # Если book не передали (свечные rdn / impulse) — подтянем REST-снимок для картинки
+        book_use = book
+        if book_use is None and bool(imp.get("telegram_send_chart", True)):
+            try:
+                book_use = self.bybit.fetch_orderbook(
+                    str(getattr(hit, "symbol", "") or ""), limit=50
+                )
+            except Exception:  # noqa: BLE001
+                book_use = None
         # Inline LLM-кнопка: явный telegram_analyst_bot_id или первый running аналитик
         reply_markup = None
         if imp.get("telegram_analyst_llm_enabled") is not False:
@@ -1345,6 +1362,7 @@ class BotScannerManager:
         tg.send_signal(
             hit,
             candles=candles,
+            book=book_use,
             send_chart=bool(imp.get("telegram_send_chart", True)),
             chart_candles=int(imp.get("telegram_chart_candles") or 50),
             reply_markup=reply_markup,
@@ -1578,7 +1596,7 @@ class BotScannerManager:
         )
         ops_cfg = dict(bot.settings.impulse or {})
         return self._commit_scan_result(
-            bot, bot_id, symbol, series, src, t0, result, ops_cfg
+            bot, bot_id, symbol, series, src, t0, result, ops_cfg, book=book
         )
 
     def _rdn_density_eat_exit(
@@ -1699,8 +1717,13 @@ class BotScannerManager:
         t0: float,
         result: dict,
         impulse_cfg: dict,
+        *,
+        book: dict | None = None,
     ) -> tuple[int, str]:
-        """Settlement + alerts + paper после любой стратегии."""
+        """Settlement + alerts + paper после любой стратегии.
+
+        book — опциональный снимок стакана на HIT (Rdn density/knife/spoof).
+        """
         partial = series[-1].model_dump() if series else {}
         ms = int((time.perf_counter() - t0) * 1000)
         bar_sec = _timeframe_seconds(bot.settings.timeframe)
@@ -1771,7 +1794,7 @@ class BotScannerManager:
             self.events.publish(bot_id, "signal", hit.model_dump())
             # Telegram (если включён в impulse-конфиге) + опциональная LLM-кнопка
             try:
-                self._maybe_telegram(bot, hit, series)
+                self._maybe_telegram(bot, hit, series, book=book)
             except Exception:  # noqa: BLE001
                 pass
             # Гибрид: HIT → running llm_analyst с hybrid_source_bot_id=этот бот
