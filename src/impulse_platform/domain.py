@@ -184,14 +184,16 @@ class BotRiskSettings(BaseModel):
     # Старые settings_json могли содержать max_hold_bars — молча отбрасываем.
     model_config = {"extra": "ignore"}
 
-    stake_usdt: float = 25.0
+    # Дефолты под RDN-скальп: маленький стейк, плечо 10, без лимита open/daily loss.
+    stake_usdt: float = 1.0
     # Эмулируемый депозит бота (paper/demo): equity = start + ∑closed PnL (+ open MTM).
     starting_balance_usdt: float = 100.0
     # 0 = без лимита на число одновременных позиций (см. PaperEngine / backtest).
     max_open_trades: int = 0
-    daily_loss_usdt: float = 100.0
-    leverage: int = 5
-    sl_percent: float = 0.35
+    # 0 = без дневного лимита убытка.
+    daily_loss_usdt: float = 0.0
+    leverage: int = 10
+    sl_percent: float = 0.2
     tp_percent: float = 0.55
     # Перенос SL: off | entry | breakeven | two_step (entry→BE).
     sl_to_be_mode: Literal["off", "entry", "breakeven", "two_step"] = "breakeven"
@@ -218,9 +220,10 @@ class BotRiskSettings(BaseModel):
 
 
 class BotUniverseSettings(BaseModel):
-    # По умолчанию — весь linear USDT (не урезанный top_n=30).
+    # По умолчанию — весь linear USDT; top_n используется только в mode=top_n.
+    # RDN-боты обычно работают в top_n=300 (см. apply при сохранении / миграции).
     mode: UniverseMode = UniverseMode.ALL_LINEAR
-    top_n: int = 30  # только для mode=top_n; 0 = без лимита после фильтров
+    top_n: int = 300  # только для mode=top_n; 0 = без лимита после фильтров
     min_turnover24h: float = 0.0  # 0 = без фильтра оборота
     whitelist: list[str] = Field(default_factory=list)
     blacklist: list[str] = Field(default_factory=lambda: ["USDCUSDT", "USDEUSDT"])

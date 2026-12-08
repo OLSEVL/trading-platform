@@ -1,0 +1,34 @@
+{
+  "manifest_version": 3,
+  "name": "Impulse Signals",
+  "version": "1.0.1",
+  "description": "Live-сигналы ботов trading-platform по WebSocket (/extension-live).",
+  "permissions": [
+    "storage",
+    "tabs",
+    "sidePanel"
+  ],
+  "host_permissions": [
+    "http://127.0.0.1:8090/*",
+    "http://localhost:8090/*",
+    "http://192.168.1.139:8090/*",
+    "http://178.136.102.77:8090/*",
+    "http://*/*",
+    "https://*/*",
+    "ws://*/*",
+    "wss://*/*"
+  ],
+  "background": {
+    "service_worker": "background.js"
+  },
+  "side_panel": {
+    "default_path": "float.html"
+  },
+  "options_ui": {
+    "page": "options.html",
+    "open_in_tab": true
+  },
+  "action": {
+    "default_title": "Impulse Signals"
+  }
+}

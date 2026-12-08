@@ -5,7 +5,7 @@ from __future__ import annotations
 from typing import Any
 
 from impulse_platform.rdn_types import RdnPullSignal
-from impulse_platform.strategies.rdn.common import atr, empty_result, last_swings, nearest_level
+from impulse_platform.strategies.rdn.common import atr, empty_result, last_swings, live_bar, nearest_level
 
 
 def analyze_rdn_pull(
@@ -20,8 +20,8 @@ def analyze_rdn_pull(
         return empty_result()
     pre_pct = max(0.01, float(cfg.get("pre_break_pct") or 0.05)) / 100.0
     cancel_pct = max(0.05, float(cfg.get("cancel_retrace_pct") or 0.25)) / 100.0
-    # Живая цена: partial (формирующаяся) предпочтительнее last closed
-    bar = partial or closed[-1]
+    # Живая цена: формирующаяся свеча, иначе последняя закрытая.
+    bar = live_bar(closed, partial)
     price = float(bar.get("close") or 0)
     if price <= 0:
         return empty_result()

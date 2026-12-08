@@ -5,7 +5,7 @@ from __future__ import annotations
 from typing import Any
 
 from impulse_platform.rdn_types import RdnRetestSignal
-from impulse_platform.strategies.rdn.common import atr, empty_result
+from impulse_platform.strategies.rdn.common import atr, empty_result, live_bar
 
 
 def analyze_rdn_retest(
@@ -24,7 +24,8 @@ def analyze_rdn_retest(
     a = atr(closed)
     if a <= 0:
         return empty_result()
-    last = closed[-1]
+    # Касание зоны оцениваем по формирующейся свече, импульс ищем в closed.
+    last = live_bar(closed, partial)
     now_t = int(last["time"])
     price = float(last["close"])
     # Ищем сильный импульсный бар в окне

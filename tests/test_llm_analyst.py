@@ -93,6 +93,28 @@ def test_compact_smc_flow_keeps_markers_tail():
     assert len(c["zones_tail"]) == 12
     assert len(c["markers_tail"]) == 40
     assert "lines" not in c  # серии отбрасываем у SMC
+    # name/description из UI-каталога (title/summary), чтобы LLM знала индикатор
+    assert c.get("name") == "SMC Flow System"
+    assert "SMC Flow" in (c.get("description") or "")
+
+
+def test_compact_tv_smc_flow_catalog_labels():
+    """Каталожный id tv:smc_flow тоже получает name/description."""
+    c = compact_indicator(
+        {
+            "id": "tv:smc_flow",
+            "pane": "main",
+            "source": "tradingview_smc",
+            "zones": [],
+            "markers": [],
+            "params": {"__interval": "1"},
+        }
+    )
+    assert c["id"] == "tv:smc_flow"
+    assert c.get("name") == "SMC Flow System"
+    desc = c.get("description") or ""
+    assert "order blocks" in desc and "fair value gaps" in desc
+    assert "zones_tail" in desc
 
 
 def test_fold_mtf_local_builds_htf():

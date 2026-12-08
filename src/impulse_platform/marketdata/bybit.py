@@ -10,6 +10,7 @@ Demo/live private endpoints — в execution-слое, не здесь.
 
 from __future__ import annotations
 
+import threading
 import time
 from typing import Any
 
@@ -53,6 +54,13 @@ class BybitMarketData:
         # symbol → (expires_at, {precision, min_move}) — tickSize с Bybit instruments-info
         self._price_fmt_cache: dict[str, tuple[float, dict[str, Any]]] = {}
         self._price_fmt_ttl = 3600.0
+        # symbol → symbolType для USDT linear. Меню аналитика читает это на каждый
+        # «Обновить», поэтому держим справочник 10 минут, а не ходим в API каждый раз.
+        self._linear_type_lock = threading.Lock()
+        self._linear_type_cache: tuple[float, dict[str, str]] | None = None
+        self._linear_type_ttl = 600.0
+        # Подключается из lifespan: TickerCache. Без него — прямой REST (тесты/CLI).
+        self.ticker_cache: Any = None
 
     def close(self) -> None:
         """Закрыть пул при остановке uvicorn (lifespan shutdown)."""
@@ -69,8 +77,8 @@ class BybitMarketData:
             raise RuntimeError(f"Bybit error {data.get('retCode')}: {data.get('retMsg')}")
         return data
 
-    def fetch_linear_tickers(self) -> list[dict[str, Any]]:
-        """Все USDT linear tickers (для universe top_n / all_linear)."""
+    def fetch_linear_tickers_remote(self) -> list[dict[str, Any]]:
+        """Прямой Bybit REST (только refresher кэша / cold miss)."""
         data = self._get("/v5/market/tickers", {"category": "linear"})
         rows = data.get("result", {}).get("list") or []
         out: list[dict[str, Any]] = []
@@ -82,16 +90,111 @@ class BybitMarketData:
                 turnover = float(row.get("turnover24h") or 0)
             except (TypeError, ValueError):
                 turnover = 0.0
+            # bid1/ask1 — для сайдбара «котировки» в стиле Tiger.com
+            # (колонки Спрос / Объём спроса / Предл.), не только lastPrice.
+            def _f(key: str) -> float:
+                try:
+                    return float(row.get(key) or 0)
+                except (TypeError, ValueError):
+                    return 0.0
+
             out.append(
                 {
                     "symbol": symbol,
-                    "last_price": float(row.get("lastPrice") or 0),
+                    "last_price": _f("lastPrice"),
                     "turnover24h": turnover,
-                    "price24h_pcnt": float(row.get("price24hPcnt") or 0),
+                    "price24h_pcnt": _f("price24hPcnt"),
+                    "bid": _f("bid1Price"),
+                    "ask": _f("ask1Price"),
+                    "bid_size": _f("bid1Size"),
+                    "ask_size": _f("ask1Size"),
                 }
             )
         out.sort(key=lambda x: x["turnover24h"], reverse=True)
         return out
+
+    def fetch_linear_tickers(self) -> list[dict[str, Any]]:
+        """USDT linear tickers: из TickerCache, иначе один remote + запись в кэш."""
+        cache = self.ticker_cache
+        if cache is not None:
+            rows = cache.get_all()
+            if rows:
+                return rows
+            # Холодный старт / сбой bootstrap — один blocking fill.
+            rows = self.fetch_linear_tickers_remote()
+            cache.replace_all(rows)
+            return rows
+        return self.fetch_linear_tickers_remote()
+
+    def fetch_linear_symbol_types(self) -> dict[str, str]:
+        """USDT linear symbol → symbolType (commodity, forex, пусто = крипто-фьючерс).
+
+        Только GET /v5/market/instruments-info?category=linear.
+        Spot, inverse и option не запрашиваются.
+
+        Кэш 10 минут на экземпляр клиента: меню Telegram дергает справочник
+        при каждой перерисовке, а типы инструментов меняются редко.
+        """
+        now = time.monotonic()
+        with self._linear_type_lock:
+            hit = self._linear_type_cache
+            if hit and hit[0] > now:
+                return dict(hit[1])
+
+        mapping: dict[str, str] = {}
+        cursor = ""
+        # У linear сейчас <1000 инструментов, одной страницы хватает.
+        # Цикл оставлен на случай, если Bybit начнёт отдавать nextPageCursor.
+        for _ in range(5):
+            params: dict[str, Any] = {"category": "linear", "limit": 1000}
+            if cursor:
+                params["cursor"] = cursor
+            data = self._get("/v5/market/instruments-info", params)
+            result = data.get("result") or {}
+            for row in result.get("list") or []:
+                if str(row.get("quoteCoin") or "") != "USDT":
+                    continue
+                if str(row.get("status") or "") != "Trading":
+                    continue
+                symbol = str(row.get("symbol") or "").upper()
+                if not symbol.endswith("USDT"):
+                    continue
+                mapping[symbol] = str(row.get("symbolType") or "")
+            cursor = str(result.get("nextPageCursor") or "")
+            if not cursor:
+                break
+
+        with self._linear_type_lock:
+            self._linear_type_cache = (time.monotonic() + self._linear_type_ttl, dict(mapping))
+        return dict(mapping)
+
+    def linear_symbols_by_types(self, types: list[str] | tuple[str, ...] | set[str]) -> list[str]:
+        """Все USDT-linear с symbolType из `types`, без среза по обороту.
+
+        Это полный набор вида, как all_linear, но только для запрошенных
+        symbolType (commodity / forex). Порядок кнопок фиксированный:
+        золото, серебро, нефти, затем форекс. Новый символ того же типа
+        тоже попадёт в список — отбор идёт по полю API, не по жёсткому списку.
+        """
+        wanted = {str(item) for item in types if item}
+        if not wanted:
+            return []
+        mapping = self.fetch_linear_symbol_types()
+        found = [symbol for symbol, kind in mapping.items() if kind in wanted]
+        # Сортировка, не фильтр: символы вне таблицы остаются, в конце по алфавиту.
+        preferred = (
+            "XAUUSDT",
+            "XAGUSDT",
+            "CLUSDT",
+            "BZUSDT",
+            "EURUSDUSDT",
+            "GBPUSDUSDT",
+            "USDJPYUSDT",
+            "USDBRLUSDT",
+        )
+        order = {symbol: index for index, symbol in enumerate(preferred)}
+        found.sort(key=lambda symbol: (order.get(symbol, 1000), symbol))
+        return found
 
     @staticmethod
     def decimals_from_tick(tick: float) -> int:
@@ -227,7 +330,7 @@ class BybitMarketData:
     def build_universe(
         self,
         *,
-        top_n: int = 30,
+        top_n: int = 300,
         min_turnover24h: float = 0.0,
         whitelist: list[str] | None = None,
         blacklist: list[str] | None = None,

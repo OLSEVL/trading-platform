@@ -1,29 +1,45 @@
 /*
- * Общие стили UI Impulse Platform.
+ * Общие стили UI — тема в духе Tiger.com terminal:
+ * плоский тёмный фон, плотная типографика, без glow/скруглений.
  * Блоки:
- *  - :root / body / .top / .main-nav — тема и шапка (График | Боты)
+ *  - :root / body / .top / .main-nav — тема и шапка
  *  - .page-dashboard / .dash* / .chart-ohlc — full-bleed график на /
  *  - .wrap / .bot-layout / .bot-card — страницы /bots и /bots/{id}
- *  - .settings-grid / .field — выровненная форма /bots/{id}/settings
+ *  - .settings-grid / .field — форма /bots/{id}/settings
  */
 :root {
-  --bg: #0e1116;
-  --panel: #161b22;
-  --line: #2a323d;
-  --text: #e8eef6;
-  --muted: #8b98a8;
-  --accent: #3d9cf0;
-  --up: #22c55e;
-  --down: #ef4444;
-  --warn: #f59e0b;
-  /* Кастомный скролл v2: 16px, скруглённый thumb + glow на hover (#3d9cf0) */
-  --scroll-size: 16px;
-  --scroll-track: rgba(14, 17, 22, 0.72);
-  --scroll-thumb: rgba(61, 156, 240, 0.45);
-  --scroll-thumb-hover: #3d9cf0;
-  --scroll-thumb-active: #5eb0f5;
-  --scroll-glow: 0 0 8px rgba(61, 156, 240, 0.55), 0 0 2px rgba(61, 156, 240, 0.9);
-  font-family: "IBM Plex Sans", "Segoe UI", system-ui, sans-serif;
+  /* Палитра терминала: почти чёрный холст, панели чуть светлее */
+  --bg: #12151a;
+  --panel: #1a1e24;
+  --panel-2: #151920;
+  --line: #2a2f38;
+  --line-soft: #1f242c;
+  --text: #dce2ea;
+  --muted: #7a8494;
+  --accent: #5b8def;
+  --up: #0ecb81;
+  --down: #f6465d;
+  --warn: #c9a227;
+  --bid: #8fd4a8;
+  --ask: #e8a0a8;
+  --hover: #1f2630;
+  --active: #243041;
+  --radius: 0;
+  /* Тонкий плоский скролл (без blue-glow) */
+  --scroll-size: 10px;
+  --scroll-track: #12151a;
+  --scroll-thumb: #3a4250;
+  --scroll-thumb-hover: #525c6c;
+  --scroll-thumb-active: #6a7588;
+  --scroll-glow: none;
+  /* UI + tabular mono для цен/объёмов */
+  --font-ui: "Segoe UI", "Helvetica Neue", Arial, sans-serif;
+  --font-mono: Consolas, "Segoe UI Mono", ui-monospace, Menlo, monospace;
+  /* Базовый rem-корень: значение из /settings → nav.js пишет --ui-font-size */
+  --ui-font-size: 16px;
+  font-family: var(--font-ui);
+  font-size: var(--ui-font-size, 16px);
+  line-height: 1.35;
 }
 
 * { box-sizing: border-box; }
@@ -35,15 +51,17 @@ html {
 }
 body {
   margin: 0;
-  background: radial-gradient(1200px 600px at 10% -10%, #1a2330 0%, var(--bg) 55%);
+  /* Плоский фон как в Tiger — без radial-gradient «атмосферы» */
+  background: var(--bg);
   color: var(--text);
+  font-family: var(--font-ui);
+  font-size: var(--ui-font-size, 16px);
   min-height: 100vh;
-  min-height: 100dvh; /* мобильные браузеры: без «прыжка» адресной строки */
+  min-height: 100dvh;
   overflow-x: clip;
 }
 
-/* --- Скроллбары Impulse v2 (глобально) ---
-   16px в WebKit; Firefox принимает только auto|thin|none (не px). */
+/* --- Скроллбары: тонкие, плоские, без glow --- */
 html {
   scrollbar-width: thin;
   scrollbar-color: var(--scroll-thumb) var(--scroll-track);
@@ -62,38 +80,24 @@ body,
 ::-webkit-scrollbar-track,
 *::-webkit-scrollbar-track {
   background: var(--scroll-track);
-  border-radius: 999px;
+  border-radius: 0;
 }
 ::-webkit-scrollbar-thumb,
 *::-webkit-scrollbar-thumb {
-  background: linear-gradient(
-    180deg,
-    rgba(61, 156, 240, 0.55) 0%,
-    rgba(61, 156, 240, 0.35) 100%
-  );
-  border-radius: 999px; /* закруглённые края ползунка */
-  border: 2px solid transparent;
-  background-clip: padding-box;
-  box-shadow: inset 0 0 0 1px rgba(61, 156, 240, 0.25);
+  background: var(--scroll-thumb);
+  border-radius: 0;
+  border: 0;
+  box-shadow: none;
 }
 ::-webkit-scrollbar-thumb:hover,
 *::-webkit-scrollbar-thumb:hover {
   background: var(--scroll-thumb-hover);
-  border: 2px solid transparent;
-  background-clip: padding-box;
-  /* Лёгкое свечение бренда при наведении */
-  box-shadow:
-    var(--scroll-glow),
-    inset 0 0 0 1px rgba(94, 176, 245, 0.5);
+  box-shadow: none;
 }
 ::-webkit-scrollbar-thumb:active,
 *::-webkit-scrollbar-thumb:active {
   background: var(--scroll-thumb-active);
-  border: 2px solid transparent;
-  background-clip: padding-box;
-  box-shadow:
-    0 0 10px rgba(61, 156, 240, 0.7),
-    inset 0 0 0 1px rgba(255, 255, 255, 0.2);
+  box-shadow: none;
 }
 ::-webkit-scrollbar-corner,
 *::-webkit-scrollbar-corner {
@@ -110,45 +114,51 @@ body.page-dashboard {
 .top {
   display: flex;
   justify-content: space-between;
-  align-items: baseline;
-  padding: 16px 56px 16px 24px;
+  align-items: center;
+  /* Компактная шапка терминала (~36–40px контента) */
+  padding: 6px 44px 6px 12px;
+  min-height: 36px;
   border-bottom: 1px solid var(--line);
-  background: rgba(14, 17, 22, 0.85);
-  backdrop-filter: blur(8px);
+  background: var(--panel-2);
+  backdrop-filter: none;
   position: sticky;
   top: 0;
   z-index: 5;
 }
-.brand { font-weight: 650; letter-spacing: 0.02em; font-size: 1.1rem; }
+.brand { font-weight: 600; letter-spacing: 0.01em; font-size: 0.95rem; }
 .brand-sep { color: var(--muted); margin: 0 4px; }
-.muted { color: var(--muted); font-size: 0.85rem; }
-.main-nav { display: flex; gap: 6px; margin-left: 0; }
+.muted { color: var(--muted); font-size: 0.78rem; }
+.main-nav { display: flex; gap: 2px; margin-left: 0; }
 .nav-link {
   color: var(--muted);
   text-decoration: none;
-  padding: 6px 12px;
-  border-radius: 8px;
-  font-size: 0.9rem;
+  padding: 5px 10px;
+  border-radius: 0;
+  font-size: 0.82rem;
   font-weight: 500;
 }
-.nav-link:hover { color: var(--text); background: #1c2430; }
-.nav-link.active { color: var(--text); background: #243041; }
+.nav-link:hover { color: var(--text); background: var(--hover); }
+.nav-link.active {
+  color: var(--text);
+  background: var(--active);
+  box-shadow: inset 0 -2px 0 var(--accent);
+}
 .nav-gear {
   position: absolute;
-  right: 16px;
+  right: 10px;
   top: 50%;
   transform: translateY(-50%);
   display: flex;
   align-items: center;
   justify-content: center;
-  width: 36px;
-  height: 36px;
-  border-radius: 9px;
+  width: 28px;
+  height: 28px;
+  border-radius: 0;
   color: var(--muted);
   text-decoration: none;
 }
-.nav-gear:hover { color: var(--text); background: #1c2430; }
-.nav-gear.active { color: var(--text); background: #243041; }
+.nav-gear:hover { color: var(--text); background: var(--hover); }
+.nav-gear.active { color: var(--text); background: var(--active); }
 .nav-gear svg { display: block; }
 .page-lead {
   color: var(--muted);
@@ -171,7 +181,7 @@ body.page-dashboard {
 }
 /* Страницы ботов — контент на всю ширину (как max-w-none в platform), без узкой колонки 1400px */
 .wrap {
-  padding: 16px 16px 32px;
+  padding: 10px 12px 20px;
   max-width: none;
   width: 100%;
   margin: 0;
@@ -206,22 +216,49 @@ body.page-bot .bot-layout > .panel {
   padding: 10px 12px;
 }
 body.page-bot .bot-layout > .panel:last-child { border-right: 0; }
+/* Котировки без боковых полей — иначе «воздух» по краям панели */
+body.page-bot .bot-layout > .panel.quotes-panel {
+  padding: 0;
+}
 body.page-bot .bot-chart-panel {
   padding: 0;
   border-right: 1px solid var(--line);
 }
 
-/* Сетка dashboard: инструменты | холст | стакан | ручная сделка (если открыта) */
+/* Сетка dashboard: котировки (ширина по контенту) | холст | стакан | ручная сделка */
 .dash {
   flex: 1;
   min-height: 0;
   display: grid;
-  grid-template-columns: 224px minmax(0, 1fr) 228px auto;
+  /* max-content — сайдбар растёт/сжимается вместе с тикерами и ценами */
+  grid-template-columns: max-content minmax(0, 1fr) 228px auto;
   width: 100%;
   overflow: hidden;
 }
+/* prefs.ui_show_orderbook=false — стакан скрыт на / и /bots/{id}, график забирает место */
+html.ui-hide-orderbook-pending .dash-book,
+body.ui-hide-orderbook .dash-book,
+#dash-book[hidden] {
+  display: none !important;
+}
+html.ui-hide-orderbook-pending .dash,
+body.ui-hide-orderbook .dash {
+  grid-template-columns: max-content minmax(0, 1fr) auto;
+}
+html.ui-hide-orderbook-pending .bot-layout,
+html.ui-hide-orderbook-pending .bot-layout.book-layout-ms,
+html.ui-hide-orderbook-pending .bot-layout.book-layout-ms-full,
+body.ui-hide-orderbook .bot-layout,
+body.ui-hide-orderbook .bot-layout.book-layout-ms,
+body.ui-hide-orderbook .bot-layout.book-layout-ms-full {
+  grid-template-columns: max-content minmax(0, 1fr) auto;
+}
+html.ui-hide-orderbook-pending .bot-m-tab[data-pane="book"],
+body.ui-hide-orderbook .bot-m-tab[data-pane="book"] {
+  display: none !important;
+}
 .panel-flat {
-  background: #12171e;
+  background: var(--panel-2);
   border: 0;
   border-radius: 0;
   padding: 0;
@@ -231,53 +268,58 @@ body.page-bot .bot-chart-panel {
   display: flex;
   flex-direction: column;
   min-height: 0;
-  background: #0f141b;
+  background: var(--panel-2);
 }
 .dash-aside-head {
-  padding: 12px;
-  border-bottom: 1px solid var(--line);
+  /* Без заголовка «Котировки» — только поиск + колонки */
+  padding: 6px 6px 0;
+  border-bottom: 1px solid #1a222d;
   flex-shrink: 0;
 }
-.dash-aside-head h2 { margin: 0 0 10px; font-size: 0.95rem; }
+.dash-aside-head h2 { margin: 0 0 8px; font-size: 0.95rem; }
 /* Поиск инструмента: кнопка обновления (↻) справа внутри поля */
 .sym-search {
   position: relative;
   display: block;
+  margin-bottom: 6px;
 }
 .sym-search input {
   width: 100%;
   box-sizing: border-box;
-  padding: 8px 36px 8px 10px;
-  border-radius: 8px;
+  padding: 6px 32px 6px 8px;
+  border-radius: 0;
   border: 1px solid #1e2733;
   background: #0b1220;
   color: var(--text);
-  font-size: 0.88rem;
+  font-size: 0.78rem;
 }
 .sym-search input:focus {
   outline: none;
   border-color: #3b82f6;
 }
-.sym-search-refresh {
+/* Кнопка в поле поиска: очистка (×) или legacy ↻ на главной */
+.sym-search-refresh,
+.sym-search-clear {
   position: absolute;
-  right: 4px;
+  right: 2px;
   top: 50%;
   transform: translateY(-50%);
-  width: 28px;
-  height: 28px;
+  width: 26px;
+  height: 26px;
   padding: 0;
   border: 0;
-  border-radius: 6px;
+  border-radius: 0;
   background: transparent;
   color: var(--muted);
-  font-size: 1.05rem;
+  font-size: 1.15rem;
   line-height: 1;
   cursor: pointer;
   display: inline-flex;
   align-items: center;
   justify-content: center;
 }
-.sym-search-refresh:hover {
+.sym-search-refresh:hover,
+.sym-search-clear:hover {
   color: var(--text);
   background: #1c2430;
 }
@@ -288,45 +330,228 @@ body.page-bot .bot-chart-panel {
   overflow: auto;
   gap: 0;
 }
-.dash-syms .sym {
-  /* Главная: две строки — имя пары, ниже метрики мельче */
+
+/* ===== Tiger.com-стиль: таблица котировок ===== */
+.quotes-title-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-bottom: 6px;
+}
+.quotes-title {
+  margin: 0;
+  font-size: 0.82rem;
+  font-weight: 600;
+  letter-spacing: 0.02em;
+  color: #c8d0da;
+}
+/*
+  Котировки: динамическая ширина.
+  .quotes-body — одна grid с колонками max-content;
+  строки/шапка через subgrid делят одни треки → выравнивание + рост под длинные значения.
+*/
+.quotes-panel {
+  /* Единый источник кегля: правь --q-font в F12 на .quotes-panel — строки наследуют */
+  --q-font: 0.72rem;
+  --q-gap: 4px;
+  font-size: var(--q-font);
+  width: max-content;
+  min-width: 9.5rem;
+  /* Крышка, чтобы один очень длинный тикер не съел весь экран */
+  max-width: min(22rem, 46vw);
+  box-sizing: border-box;
+}
+.quotes-body {
+  flex: 1;
+  min-height: 0;
+  overflow: auto;
+  display: grid;
+  grid-template-columns: 6px max-content max-content max-content max-content;
+  column-gap: var(--q-gap);
+  align-content: start;
+  width: max-content;
+  min-width: 100%;
+  padding: 0 2px 2px;
+  box-sizing: border-box;
+}
+/* prefs.quotes_show_volume_columns=false → только маркер + тикер */
+body.quotes-hide-vol .quotes-body {
+  grid-template-columns: 6px max-content;
+  /* не тянуться под ширину панели — иначе цикл с input */
+  min-width: 0;
+  width: max-content;
+}
+body.quotes-hide-vol .qh-bid,
+body.quotes-hide-vol .qh-vol,
+body.quotes-hide-vol .qh-ask,
+body.quotes-hide-vol .q-bid,
+body.quotes-hide-vol .q-vol,
+body.quotes-hide-vol .q-ask {
+  display: none !important;
+}
+/*
+  Компактный сайдбар: ширину задаёт сетка тикеров, поиск подстраивается.
+  Без этого <input type=text> (UA min ~20ch) раздувает width:max-content → воздух.
+*/
+body.quotes-hide-vol .quotes-panel {
+  display: flex;
   flex-direction: column;
-  align-items: flex-start;
-  gap: 2px;
-  border-radius: 0;
-  border: 0;
-  border-bottom: 1px solid #1a222d;
-  padding: 10px 14px;
+  align-items: stretch;
+  width: max-content;
+  min-width: 0;
 }
-.dash-syms .sym .sym-name {
-  font-size: 0.85rem;
-  line-height: 1.2;
-}
-/* Метрики в скобках на 1–2 ступени меньше названия */
-.dash-syms .sym .sym-meta {
+body.quotes-hide-vol .dash-aside-head,
+body.quotes-hide-vol .bot-aside-head {
+  /* width:0 + min-width:100% — не вносит intrinsic input в max-content панели */
   flex: 0 0 auto;
-  font-size: 0.68rem;
-  line-height: 1.2;
-  overflow: visible;
-  text-overflow: clip;
+  width: 0;
+  min-width: 100%;
+  box-sizing: border-box;
 }
+body.quotes-hide-vol .sym-search {
+  min-width: 0;
+}
+body.quotes-hide-vol .sym-search input {
+  width: 100%;
+  min-width: 0;
+  box-sizing: border-box;
+}
+/* Кликабельные заголовки сортировки (объём bid / ask) */
+.quotes-cols .qh-bid,
+.quotes-cols .qh-ask {
+  cursor: pointer;
+  user-select: none;
+}
+.quotes-cols .qh-bid:hover,
+.quotes-cols .qh-ask:hover {
+  color: var(--text);
+}
+.quotes-cols .qh-sort-active {
+  color: var(--text);
+  font-weight: 600;
+}
+.quotes-cols .qh-sort-active::after {
+  content: attr(data-sort-dir);
+  margin-left: 2px;
+  opacity: 0.75;
+  font-size: 0.85em;
+}
+.quotes-cols {
+  display: grid;
+  grid-template-columns: subgrid;
+  grid-column: 1 / -1;
+  align-items: center;
+  padding: 2px 0 3px;
+  font-size: 0.68rem;
+  color: #7a8494;
+  border-top: 1px solid #1a222d;
+  user-select: none;
+  position: sticky;
+  top: 0;
+  z-index: 1;
+  background: var(--panel-2);
+}
+.quotes-cols .qh-sym,
+.quotes-cols .qh-bid,
+.quotes-cols .qh-vol,
+.quotes-cols .qh-ask {
+  text-align: left;
+  justify-self: start;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+/* display:contents — строки в сетке .quotes-body; !important перекрывает .side-list {display:flex} */
+.quotes-list.side-list,
+.quotes-body > .quotes-list {
+  display: contents !important;
+  gap: 0 !important;
+  overflow: visible !important;
+  flex: unset !important;
+  max-height: none !important;
+}
+.quotes-list .quotes-empty {
+  grid-column: 1 / -1;
+  margin: 8px 4px;
+}
+/* Одна строка — subgrid; font-size НЕ задаём (наследует .quotes-panel), чтобы F12 на родителе работал */
+.quotes-list .sym.quotes-row,
+.dash-syms .sym.quotes-row,
+.bot-side-panel .sym.quotes-row {
+  display: grid;
+  grid-template-columns: subgrid;
+  grid-column: 1 / -1;
+  align-items: center;
+  flex-direction: unset;
+  padding: 2px 0;
+  margin: 0;
+  border: 0;
+  border-radius: 0;
+  border-bottom: 1px solid #161c24;
+  line-height: 1.25;
+  font-family: ui-monospace, "SF Mono", Menlo, Consolas, monospace;
+  font-variant-numeric: tabular-nums;
+  color: #d5dde8;
+}
+.quotes-list .sym.quotes-row:hover {
+  background: #1a222c;
+}
+.quotes-list .sym.quotes-row.active {
+  background: #1a2838;
+  border-color: transparent;
+  box-shadow: inset 2px 0 0 var(--accent, #3b82f6);
+}
+/* Цветной квадрат слева — направление за 24ч */
+.q-mark {
+  width: 8px;
+  height: 8px;
+  border-radius: 1px;
+  background: #4a5564;
+  justify-self: center;
+}
+.q-mark.q-up { background: var(--up); }
+.q-mark.q-down { background: var(--down); }
+.q-mark.q-flat { background: var(--warn); }
+.q-sym {
+  font-weight: 600;
+  white-space: nowrap;
+  color: var(--text);
+  letter-spacing: 0.01em;
+  font-family: var(--font-ui);
+  /* Без ellipsis по умолчанию — колонка растёт; крышка только для экстремумов */
+  max-width: 14em;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.q-bid, .q-ask, .q-vol {
+  text-align: left;
+  justify-self: start;
+  white-space: nowrap;
+  /* Не обрезаем — иначе снова налезание; ширина колонки = max по всем строкам */
+  overflow: visible;
+  color: var(--muted);
+  font-family: var(--font-mono);
+  font-variant-numeric: tabular-nums;
+}
+.q-bid { color: var(--bid); }
+.q-ask { color: var(--ask); }
+.q-vol { color: var(--muted); }
 .dash-chart {
   display: flex;
   flex-direction: column;
   min-width: 0;
   min-height: 0;
-  background: #0b0f14;
+  background: var(--bg);
 }
 .dash-chart-toolbar {
-  padding: 8px 14px;
-  border-bottom: 1px solid #1e2329;
+  padding: 4px 10px;
+  border-bottom: 1px solid var(--line-soft);
   flex-shrink: 0;
-  background: #0b0e11;
-  gap: 12px;
+  background: var(--panel-2);
+  gap: 8px;
 }
 .dash-chart-toolbar h2 {
   margin: 0;
-  font-size: 1rem;
+  font-size: 0.9rem;
   font-weight: 650;
   letter-spacing: 0.02em;
   white-space: nowrap;
@@ -1039,20 +1264,21 @@ body.ind-modal-open { overflow: hidden; }
   justify-self: start;
   accent-color: #f0b90b;
 }
-/* Тултип O/H/L/C/Vol над графиком (как readout на Bybit) */
+/* Тултип O/H/L/C/Vol над графиком */
 .chart-ohlc {
   display: flex;
   flex-wrap: wrap;
-  gap: 10px 14px;
-  font-size: 0.78rem;
-  color: #848e9c;
+  gap: 6px 10px;
+  font-size: 0.72rem;
+  font-family: var(--font-mono);
+  color: var(--muted);
   font-variant-numeric: tabular-nums;
   min-width: 0;
 }
-.chart-ohlc b { font-weight: 600; color: #eaecef; }
-.chart-ohlc.up b { color: #0ecb81; }
-.chart-ohlc.down b { color: #f6465d; }
-.chart-ohlc .ohlc-time { color: #848e9c; margin-right: 4px; }
+.chart-ohlc b { font-weight: 600; color: var(--text); }
+.chart-ohlc.up b { color: var(--up); }
+.chart-ohlc.down b { color: var(--down); }
+.chart-ohlc .ohlc-time { color: var(--muted); margin-right: 4px; }
 /* Холст LWC: свечи + объём; cursor — подсказка, что есть crosshair/тултип */
 .dash-chart-canvas,
 #chart.dash-chart-canvas {
@@ -1063,7 +1289,7 @@ body.ind-modal-open { overflow: hidden; }
   width: 100%;
   border: 0;
   border-radius: 0;
-  background: #0b0e11;
+  background: var(--bg);
   cursor: crosshair;
 }
 /* TradingView-style: имя + ⚙ + × поверх графика (как classic-indicator-labels в platform) */
@@ -1149,24 +1375,25 @@ body.ind-modal-open { overflow: hidden; }
   align-items: center;
   justify-content: space-between;
   gap: 6px;
-  padding: 8px 10px 6px;
+  padding: 4px 8px;
   flex-shrink: 0;
-  border-bottom: 1px solid #1e2329;
+  border-bottom: 1px solid var(--line-soft);
+  background: var(--panel-2);
 }
 .dash-book-head h2 {
   margin: 0;
-  font-size: 0.92rem;
-  font-weight: 650;
+  font-size: 0.82rem;
+  font-weight: 600;
   flex: 1;
   min-width: 0;
 }
 /* Таймфрейм стакана в шапке — бакет кластеров, независимо от ТФ графика */
 .book-tf {
   flex-shrink: 0;
-  background: #0b1220;
+  background: var(--bg);
   color: var(--text);
-  border: 1px solid #1e2733;
-  border-radius: 6px;
+  border: 1px solid var(--line);
+  border-radius: 0;
   font-size: 0.72rem;
   font-variant-numeric: tabular-nums;
   padding: 2px 4px;
@@ -1178,17 +1405,17 @@ body.ind-modal-open { overflow: hidden; }
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  width: 28px;
-  height: 28px;
+  width: 24px;
+  height: 24px;
   padding: 0;
   border: 0;
-  border-radius: 8px;
+  border-radius: 0;
   background: transparent;
   color: var(--muted);
   cursor: pointer;
 }
-.book-gear:hover { color: var(--text); background: #1c2430; }
-.book-gear.is-on { color: var(--text); background: #243041; }
+.book-gear:hover { color: var(--text); background: var(--hover); }
+.book-gear.is-on { color: var(--text); background: var(--active); }
 .book-gear svg { display: block; }
 .book-settings {
   flex-shrink: 0;
@@ -1540,14 +1767,14 @@ body.ind-modal-open { overflow: hidden; }
 }
 .dash.book-layout-ms,
 .bot-layout.book-layout-ms {
-  grid-template-columns: 224px minmax(0, 1fr) 248px auto;
+  grid-template-columns: max-content minmax(0, 1fr) 248px auto;
 }
 .dash.book-layout-ms-full {
   /* Кластера + принты + узкий DOM справа (как MetaScalp) */
-  grid-template-columns: 180px minmax(0, 1fr) minmax(380px, 480px) auto;
+  grid-template-columns: max-content minmax(0, 1fr) minmax(380px, 480px) auto;
 }
 .bot-layout.book-layout-ms-full {
-  grid-template-columns: 180px minmax(0, 1fr) minmax(360px, 460px) 260px;
+  grid-template-columns: max-content minmax(0, 1fr) minmax(360px, 460px) 260px;
 }
 .dash-book.mode-ms-full .book-ms-body {
   flex-direction: row;
@@ -1933,7 +2160,7 @@ body.ind-modal-open { overflow: hidden; }
 
 /* Узкий экран: колонки стопкой; иначе как platform: сайдбар слева */
 @media (max-width: 960px) {
-  .dash { grid-template-columns: 224px minmax(0, 1fr) 200px; }
+  .dash { grid-template-columns: max-content minmax(0, 1fr) 200px; }
 }
 @media (max-width: 640px) {
   .dash { grid-template-columns: 1fr; }
@@ -1943,37 +2170,41 @@ body.ind-modal-open { overflow: hidden; }
 .panel {
   background: var(--panel);
   border: 1px solid var(--line);
-  border-radius: 12px;
-  padding: 16px;
+  border-radius: 0;
+  padding: 10px 12px;
 }
-.row { display: flex; gap: 12px; align-items: center; flex-wrap: wrap; }
+.row { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
 .row.between { justify-content: space-between; }
-h1, h2 { margin: 0 0 12px; font-size: 1.15rem; font-weight: 600; }
+h1, h2 { margin: 0 0 8px; font-size: 0.95rem; font-weight: 600; letter-spacing: 0.01em; }
 .btn, button.btn {
   background: var(--accent);
-  color: #041018;
+  color: #0b1220;
   border: 0;
-  border-radius: 8px;
-  padding: 8px 14px;
+  border-radius: 0;
+  padding: 6px 12px;
+  font-family: var(--font-ui);
+  font-size: 0.82rem;
   font-weight: 600;
   cursor: pointer;
+  line-height: 1.25;
 }
-.btn.secondary { background: #243041; color: var(--text); }
+.btn.secondary { background: #2a3340; color: var(--text); }
+.btn.secondary:hover { background: #343e4d; }
 .btn.danger { background: #7f1d1d; color: #fecaca; }
-.bots-list { display: grid; gap: 10px; }
-/* Карточка: ссылка на бота + кнопка «Настройки» рядом */
+.bots-list { display: grid; gap: 6px; }
+/* Карточка бота — плоская строка терминала */
 .bot-card {
   display: flex;
   align-items: center;
-  gap: 12px;
+  gap: 10px;
   justify-content: space-between;
-  padding: 14px;
+  padding: 8px 10px;
   border: 1px solid var(--line);
-  border-radius: 10px;
+  border-radius: 0;
   color: inherit;
-  background: #12171e;
+  background: var(--panel-2);
 }
-.bot-card:hover { border-color: var(--accent); }
+.bot-card:hover { border-color: #3a4656; background: var(--hover); }
 .bot-card-main {
   flex: 1;
   min-width: 0;
@@ -1994,6 +2225,11 @@ h1, h2 { margin: 0 0 12px; font-size: 1.15rem; font-weight: 600; }
   opacity: 1;
   border-color: color-mix(in srgb, var(--accent) 55%, transparent);
   color: var(--accent, #38bdf8);
+}
+/* Open у остановленного бота — позиции «зависшие», не сопровождаются */
+.open-pill-stuck {
+  border-color: color-mix(in srgb, #f59e0b 55%, transparent);
+  color: #fbbf24;
 }
 /* Эмулируемый баланс на карточке /bots */
 .bal-pill {
@@ -2016,14 +2252,16 @@ h1, h2 { margin: 0 0 12px; font-size: 1.15rem; font-weight: 600; }
 .bot-title { font-weight: 600; margin-bottom: 6px; }
 .bot-meta { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; }
 .pill {
-  font-size: 0.75rem;
-  padding: 2px 8px;
-  border-radius: 999px;
+  font-size: 0.72rem;
+  padding: 2px 6px;
+  border-radius: 0;
+  border: 1px solid transparent;
   background: #243041;
   color: var(--muted);
+  font-variant-numeric: tabular-nums;
 }
 .pill.running { background: #14532d; color: #bbf7d0; }
-.pill.stopped { background: #334155; color: #cbd5e1; }
+.pill.stopped { background: #2a3340; color: #cbd5e1; }
 .pill.error { background: #7f1d1d; color: #fecaca; }
 /* Инструмент + эмулируемый баланс в одной строке на тулбаре графика бота */
 .bot-chart-toolbar .chart-title-row {
@@ -2111,8 +2349,8 @@ h1, h2 { margin: 0 0 12px; font-size: 1.15rem; font-weight: 600; }
 
 .bot-layout {
   display: grid;
-  /* Пары | график | стакан | сигналы */
-  grid-template-columns: 220px minmax(0, 1fr) 200px 280px;
+  /* Котировки (Tiger) | график | стакан | сигналы */
+  grid-template-columns: max-content minmax(0, 1fr) 200px 280px;
   gap: 0;
   flex: 1 1 0;
   min-height: 0;
@@ -2125,7 +2363,7 @@ h1, h2 { margin: 0 0 12px; font-size: 1.15rem; font-weight: 600; }
   max-height: 100%;
 }
 @media (max-width: 1280px) {
-  .bot-layout { grid-template-columns: 200px minmax(0, 1fr) 180px 240px; }
+  .bot-layout { grid-template-columns: max-content minmax(0, 1fr) 180px 240px; }
 }
 /* Мобильные вкладки бота — по умолчанию скрыты (десктоп = 4 колонки) */
 .bot-mobile-tabs {
@@ -2343,9 +2581,11 @@ h1, h2 { margin: 0 0 12px; font-size: 1.15rem; font-weight: 600; }
 /* Шапка сайдбара бота — как .dash-aside-head на главной */
 .bot-aside-head {
   flex-shrink: 0;
-  margin: 0 0 8px;
+  margin: 0;
+  padding: 6px 4px 0;
+  border-bottom: 1px solid #1a222d;
 }
-.bot-aside-head h2 { margin: 0 0 10px; font-size: 0.95rem; }
+.bot-aside-head h2 { margin: 0 0 8px; font-size: 0.95rem; }
 .bot-aside-head .sym-search { margin: 0 0 6px; }
 .bot-aside-head .hint { margin: 0; }
 .side-list {
@@ -2357,14 +2597,14 @@ h1, h2 { margin: 0 0 12px; font-size: 1.15rem; font-weight: 600; }
   flex-direction: column;
   gap: 4px;
 }
-/* Базовый тикер (главная переопределяет через .dash-syms) */
+/* Базовый тикер — fallback, если строка ещё не в формате quotes-row */
 .sym {
   display: flex;
   align-items: baseline;
   gap: 6px;
   min-width: 0;
   padding: 8px 10px;
-  border-radius: 8px;
+  border-radius: 0;
   cursor: pointer;
   border: 1px solid transparent;
   font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
@@ -2388,27 +2628,6 @@ h1, h2 { margin: 0 0 12px; font-size: 1.15rem; font-weight: 600; }
 }
 .sym .sym-meta .pcnt-up { color: #0ecb81; }
 .sym .sym-meta .pcnt-down { color: #f6465d; }
-
-/*
-  Сайдбар бота: как на главной (.dash-syms) —
-  строка 1: имя пары, строка 2: (оборот, цена, %) меньшим шрифтом.
-*/
-.bot-side-panel .sym {
-  flex-direction: column;
-  align-items: flex-start;
-  gap: 2px;
-}
-.bot-side-panel .sym .sym-name {
-  font-size: 0.85rem;
-  line-height: 1.2;
-}
-.bot-side-panel .sym .sym-meta {
-  flex: 0 0 auto;
-  font-size: 0.68rem;
-  line-height: 1.2;
-  overflow: visible;
-  text-overflow: clip;
-}
 
 /* Панель графика бота — как .dash-chart на главной */
 .bot-chart-panel {
@@ -2534,15 +2753,16 @@ body.page-bot-log .bot-round-stats .hint { display: block; margin: 0 0 10px; }
   body.page-bot-log .bot-log-row-full { grid-template-columns: 1fr; }
 }
 .signal {
-  border: 1px solid var(--line);
-  border-radius: 8px;
-  padding: 8px 10px;
-  font-size: 0.85rem;
-  background: #12171e;
+  border: 1px solid var(--line-soft);
+  border-radius: 0;
+  padding: 5px 8px;
+  font-size: 0.78rem;
+  background: var(--panel-2);
 }
-.signal.long { border-left: 3px solid var(--up); }
-.signal.short { border-left: 3px solid var(--down); }
+.signal.long { border-left: 2px solid var(--up); }
+.signal.short { border-left: 2px solid var(--down); }
 .signal { cursor: pointer; }
+.signal:hover { background: var(--hover); }
 /* Тикер в сигнале/позиции: явная ссылка на график этой пары у текущего бота */
 .sig-sym {
   display: inline;
@@ -2550,7 +2770,7 @@ body.page-bot-log .bot-round-stats .hint { display: block; margin: 0 0 10px; }
   padding: 0;
   border: 0;
   background: none;
-  color: #67e8f9;
+  color: var(--accent);
   font: inherit;
   font-weight: 700;
   cursor: pointer;
@@ -2607,8 +2827,8 @@ body.page-bot-settings .settings-actions-sticky {
 .settings-block {
   background: var(--panel);
   border: 1px solid var(--line);
-  border-radius: 12px;
-  padding: 14px 16px 16px;
+  border-radius: 0;
+  padding: 10px 12px 12px;
 }
 .settings-block-head {
   margin: 0 0 12px;
@@ -3068,6 +3288,19 @@ body.cards-hide-be .trade-card-levels .lvl-be { display: none; }
   opacity: 0.85;
   font-weight: 600;
   letter-spacing: 0.02em;
+}
+/* «Вход (id)» → /bots/trades?trade_id= (как клик по маркеру на графике). */
+a.card-entry-label {
+  color: inherit;
+  text-decoration: underline dotted;
+  text-underline-offset: 2px;
+  cursor: pointer;
+}
+a.card-entry-label:hover {
+  color: #fcd34d;
+}
+#card-modal-entry-dt a.card-entry-label {
+  color: inherit;
 }
 /* SL: красная заливка #f6465d / rgba(246,70,93,0.18) */
 .trade-card-levels .lvl-sl {
@@ -3615,17 +3848,17 @@ input, select, textarea, .sym-search, .sym-search input,
 .bot-more-menu {
   position: absolute;
   right: 0;
-  top: calc(100% + 6px);
+  top: calc(100% + 2px);
   z-index: 30;
-  min-width: 200px;
-  padding: 6px;
-  border-radius: 10px;
+  min-width: 180px;
+  padding: 2px;
+  border-radius: 0;
   border: 1px solid var(--line);
-  background: #12171e;
-  box-shadow: 0 12px 28px rgba(0, 0, 0, 0.45);
+  background: var(--panel);
+  box-shadow: 0 8px 20px rgba(0, 0, 0, 0.5);
   display: flex;
   flex-direction: column;
-  gap: 2px;
+  gap: 0;
 }
 .bot-more-menu[hidden] { display: none !important; }
 .bot-more-menu a,
@@ -3637,14 +3870,14 @@ input, select, textarea, .sym-search, .sym-search input,
   background: transparent;
   color: var(--text);
   text-decoration: none;
-  padding: 10px 12px;
-  border-radius: 8px;
-  font-size: 0.88rem;
+  padding: 7px 10px;
+  border-radius: 0;
+  font-size: 0.8rem;
   cursor: pointer;
 }
 .bot-more-menu a:hover,
 .bot-more-menu .bot-more-action:hover {
-  background: #1c2430;
+  background: var(--hover);
 }
 
 /* Блок Запуск/Стоп: статус рядом с кнопками, активна только нужная */
@@ -4064,4 +4297,213 @@ input, select, textarea, .sym-search, .sym-search input,
 .llm-ind-empty {
   padding: 12px 4px;
   font-size: 0.8rem;
+}
+
+/* ——— Логи LLM (/bots/{id}/llm-logs) ——— */
+.llm-logs-page { display: grid; gap: 12px; }
+/* Резерв высоты — меньше CLS при подгрузке таблицы */
+.llm-logs-table-wrap { min-height: 18rem; }
+.llm-logs-stats {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(8.5rem, 1fr));
+  gap: 10px;
+  padding: 12px 14px;
+}
+.llm-stat {
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: rgba(15, 23, 35, 0.55);
+  padding: 10px 12px;
+}
+.llm-stat-label {
+  display: block;
+  font-size: 0.68rem;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  color: var(--muted);
+  margin-bottom: 4px;
+}
+.llm-stat-value {
+  font-size: 1.05rem;
+  font-weight: 650;
+  font-variant-numeric: tabular-nums;
+}
+.llm-logs-toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  gap: 12px;
+  padding: 12px 14px;
+}
+.llm-logs-table-wrap { padding: 0; overflow: hidden; }
+.llm-logs-table-wrap .overflow-x { overflow-x: auto; }
+.llm-logs-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 0.82rem;
+}
+.llm-logs-table th,
+.llm-logs-table td {
+  padding: 9px 12px;
+  text-align: left;
+  border-bottom: 1px solid #1e2733;
+  vertical-align: top;
+}
+.llm-logs-table th {
+  background: #0b1220;
+  color: var(--muted);
+  font-size: 0.7rem;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  white-space: nowrap;
+}
+.llm-logs-table tbody tr:hover { background: rgba(30, 41, 59, 0.45); }
+.llm-logs-table .mono {
+  font-variant-numeric: tabular-nums;
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+}
+.llm-logs-table .xs { font-size: 0.74rem; }
+.llm-logs-table .nowrap { white-space: nowrap; }
+.llm-status {
+  display: inline-block;
+  padding: 1px 7px;
+  border-radius: 999px;
+  font-size: 0.72rem;
+  border: 1px solid var(--line);
+}
+.llm-status-ok { color: #34d399; border-color: rgba(52, 211, 153, 0.35); }
+.llm-status-error { color: #fb7185; border-color: rgba(251, 113, 133, 0.4); }
+.side-long { color: #34d399; font-weight: 600; }
+.side-short { color: #fb7185; font-weight: 600; }
+.side-none { color: var(--muted); }
+.llm-payload { max-width: 28rem; min-width: 14rem; }
+.llm-err { color: #fb7185; font-size: 0.78rem; margin-bottom: 4px; }
+.llm-meta { font-size: 0.72rem; margin-top: 6px; }
+.llm-details { margin-top: 4px; }
+.llm-details summary {
+  cursor: pointer;
+  color: var(--muted);
+  font-size: 0.78rem;
+}
+.llm-details summary:hover { color: var(--text); }
+.llm-pre {
+  margin: 6px 0 0;
+  padding: 8px 10px;
+  max-height: 18rem;
+  overflow: auto;
+  white-space: pre-wrap;
+  word-break: break-word;
+  font-size: 0.7rem;
+  line-height: 1.4;
+  background: #0a0f16;
+  border: 1px solid #1a2330;
+  border-radius: 6px;
+  color: #c6d0dc;
+}
+.llm-pre-req { color: #9aa7b5; }
+@media (max-width: 900px) {
+  .llm-payload { max-width: 20rem; }
+}
+
+/* ========== Tiger terminal theme: плотность + плоские контролы ==========
+   Добивает оставшиеся скругления/воздух после базовых токенов. */
+input, select, textarea {
+  font-family: var(--font-ui);
+  font-size: 0.82rem;
+  border-radius: 0 !important;
+  background: var(--bg);
+  color: var(--text);
+  border-color: var(--line);
+}
+input:focus, select:focus, textarea:focus {
+  outline: none;
+  border-color: var(--accent);
+}
+.bot-chart-panel,
+.bot-side-panel,
+.chart-panel {
+  background: var(--panel-2) !important;
+  border-color: var(--line) !important;
+}
+.bot-chart-toolbar {
+  padding: 4px 8px !important;
+  border-bottom: 1px solid var(--line-soft) !important;
+  background: var(--panel-2) !important;
+  gap: 8px !important;
+}
+.bot-aside-head {
+  padding: 6px 6px 0 !important;
+}
+.bot-run {
+  min-height: 30px !important;
+  background: var(--bg) !important;
+}
+.bot-run-state {
+  padding: 0 8px !important;
+  font-size: 0.72rem !important;
+  min-width: 7.5rem !important;
+}
+.bot-run .btn {
+  min-width: 4.5rem !important;
+  padding: 5px 10px !important;
+  font-size: 0.78rem !important;
+}
+.bot-card-actions .btn {
+  padding: 5px 8px !important;
+  font-size: 0.78rem !important;
+}
+.bot-vitals {
+  font-size: 0.72rem !important;
+  font-family: var(--font-mono);
+}
+.mode-pill.mode-live { box-shadow: inset 0 0 0 1px var(--down) !important; }
+.chart-gear,
+.btn-mt-toggle {
+  border-radius: 0 !important;
+  width: 28px;
+  height: 28px;
+}
+.chart-display-settings,
+.book-settings,
+.ind-modal,
+.modal {
+  border-radius: 0 !important;
+  background: var(--panel) !important;
+  border-color: var(--line) !important;
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.55) !important;
+}
+.bt-progress-bar,
+.bt-metric,
+#bt-equity,
+.llm-pre,
+.llm-status,
+.settings-toc a,
+.settings-block,
+.trade-card {
+  border-radius: 0 !important;
+}
+.sym:hover { background: var(--hover) !important; }
+.sym.active { background: var(--active) !important; }
+.quotes-list .sym.quotes-row.active {
+  box-shadow: inset 2px 0 0 var(--accent);
+}
+/* Плотнее заголовки панелей */
+.quotes-title,
+.dash-book-head h2,
+.bot-aside-head .quotes-title {
+  font-size: 0.8rem !important;
+  font-weight: 600;
+  color: #c8d0da;
+}
+/* Таблицы /bots live-trades — терминальный вид */
+.live-trades-table {
+  font-size: 0.78rem;
+  font-family: var(--font-mono);
+}
+.live-trades-table th {
+  font-family: var(--font-ui);
+  font-size: 0.72rem;
+  font-weight: 600;
+  color: var(--muted);
+  background: var(--panel-2);
 }

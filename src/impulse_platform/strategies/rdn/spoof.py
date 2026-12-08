@@ -9,7 +9,7 @@ from __future__ import annotations
 from typing import Any
 
 from impulse_platform.rdn_types import RdnSpoofSignal
-from impulse_platform.strategies.rdn.common import empty_result, find_walls
+from impulse_platform.strategies.rdn.common import empty_result, find_walls, live_bar
 
 
 def analyze_rdn_spoof(
@@ -28,7 +28,8 @@ def analyze_rdn_spoof(
     walls = find_walls(book, mult=mult, depth=depth)
     if not walls:
         return empty_result()
-    last = closed[-1]
+    # Реакция цены на стену — по формирующейся свече, не по уже закрытой.
+    last = live_bar(closed, partial)
     price = float(last["close"])
     ts = int(last["time"])
     from impulse_platform.strategies.rdn.common import level_px_sz

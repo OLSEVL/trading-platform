@@ -199,18 +199,42 @@
   }
 
   /**
-   * Тихий прогрев списка: refresh=false, по одной паре в простое.
-   * Клик потом берёт свечи из RAM, не с Bybit и не с диска.
+   * Тихий прогрев списка: refresh=false, по одной паре, очередь ограничена.
+   * Раньше all_linear ~850 засовывали в очередь → шторм запросов и лаги UI.
+   * Теперь максимум WARM_MAX пар за вызов (соседи выбранной + голова списка).
    */
+  const WARM_MAX = 24;
   const warmQueue = [];
   let warmRunning = false;
 
-  function warmList(symbols, interval) {
+  function warmList(symbols, interval, opts) {
     const iv = String(interval || "1");
+    const focus = opts && opts.focus ? String(opts.focus).toUpperCase() : "";
+    const arr = (symbols || []).map((s) => String(s || "").toUpperCase());
+    // Приоритет: focus ± соседи, затем начало списка (топ по обороту / universe).
+    const ordered = [];
+    const seen = new Set();
+    const push = (s) => {
+      if (!s || seen.has(s) || get(s, iv)) return;
+      seen.add(s);
+      ordered.push(s);
+    };
+    if (focus) {
+      const idx = arr.findIndex((x) => x === focus);
+      if (idx >= 0) {
+        [arr[idx], arr[idx - 1], arr[idx + 1], arr[idx + 2], arr[idx - 2]].forEach(push);
+      } else {
+        push(focus);
+      }
+    }
+    for (let i = 0; i < arr.length && ordered.length < WARM_MAX; i++) push(arr[i]);
+
+    // Новая порция — сбрасываем хвост старой очереди того же ТФ (не копим сотни).
+    for (let i = warmQueue.length - 1; i >= 0; i--) {
+      if (warmQueue[i].iv === iv) warmQueue.splice(i, 1);
+    }
     const queued = new Set(warmQueue.map((job) => job.s + "|" + job.iv));
-    (symbols || []).forEach((sym) => {
-      const s = String(sym || "").toUpperCase();
-      if (!s || get(s, iv)) return;
+    ordered.slice(0, WARM_MAX).forEach((s) => {
       const key = s + "|" + iv;
       if (queued.has(key)) return;
       queued.add(key);
@@ -239,11 +263,12 @@
         .catch(() => {})
         .finally(() => {
           warmRunning = false;
-          pumpWarm();
+          // Пауза между парами — не забивать HTTP/2 пул кликам по графику.
+          setTimeout(pumpWarm, 120);
         });
     };
-    if (typeof requestIdleCallback === "function") requestIdleCallback(run, { timeout: 1200 });
-    else setTimeout(run, 60);
+    if (typeof requestIdleCallback === "function") requestIdleCallback(run, { timeout: 2000 });
+    else setTimeout(run, 120);
   }
 
   async function fetchBars(symbol, interval, opts) {

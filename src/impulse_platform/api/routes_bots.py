@@ -518,15 +518,28 @@ def llm_logs(
     request: Request,
     limit: int = 50,
     instrument: str | None = None,
+    status: str | None = None,
 ) -> dict[str, Any]:
-    """История запросов OpenRouter (таблица bot_llm_logs)."""
-    bot = _repo(request).get(bot_id)
+    """История запросов OpenRouter (таблица bot_llm_logs) + сводка для страницы логов."""
+    repo = _repo(request)
+    bot = repo.get(bot_id)
     if bot is None:
         raise HTTPException(404, "bot not found")
-    rows = _repo(request).list_llm_logs(
-        bot_id, limit=limit, instrument=(instrument or None)
+    # Один MySQL-коннект: logs + stats + instruments
+    page = repo.list_llm_logs_page(
+        bot_id,
+        limit=limit,
+        instrument=(instrument or None),
+        status=(status or None),
     )
-    return {"ok": True, "logs": rows, "total": len(rows)}
+    rows = page["logs"]
+    return {
+        "ok": True,
+        "logs": rows,
+        "total": len(rows),
+        "stats": page["stats"],
+        "instruments": page["instruments"],
+    }
 
 
 @router.get("/bots/{bot_id}/llm/logs/latest")
@@ -543,6 +556,15 @@ def llm_log_latest(
     return {"ok": True, "log": row}
 
 
+@router.get("/bots/{bot_id}/llm/logs/{log_id}")
+def llm_log_one(bot_id: str, log_id: str, request: Request) -> dict[str, Any]:
+    """Полный лог (messages без усечения) — раскрытие «Запрос» на странице логов."""
+    row = _repo(request).get_llm_log(bot_id, log_id)
+    if row is None:
+        raise HTTPException(404, "llm log not found")
+    return {"ok": True, "log": row}
+
+
 @router.post("/bots/{bot_id}/select-symbol", response_model=BotRecord)
 def select_symbol(bot_id: str, request: Request, payload: dict[str, str]) -> BotRecord:
     bot = _repo(request).get(bot_id)
@@ -552,7 +574,8 @@ def select_symbol(bot_id: str, request: Request, payload: dict[str, str]) -> Bot
     if not symbol:
         raise HTTPException(400, "symbol required")
     bot.selected_symbol = symbol
-    _repo(request).save(bot)
+    # Только selected_symbol — settings_json не трогаем (параллельный Save risk из UI).
+    _repo(request).save_runtime(bot)
     return bot
 
 
@@ -617,13 +640,15 @@ def refresh_universe(bot_id: str, request: Request) -> BotRecord:
         symbols = _resolve_universe(request, bot, None)
     except Exception as exc:  # noqa: BLE001 — отдаём в UI
         bot.last_error = str(exc)
-        _repo(request).save(bot)
+        # Runtime-only: не затираем settings_json при ошибке universe.
+        _repo(request).save_runtime(bot)
         raise HTTPException(502, f"Bybit universe failed: {exc}") from exc
     bot.scanned_symbols = symbols
     if not bot.selected_symbol and symbols:
         bot.selected_symbol = symbols[0]
     bot.last_error = None
-    _repo(request).save(bot)
+    # Universe/scanned — без перезаписи risk/настроек из параллельного UI Save.
+    _repo(request).save_runtime(bot)
     # Метрика «всего на Bybit» для карточки круга
     try:
         st = _scanner(request)._state(bot_id)
@@ -653,7 +678,8 @@ def start_bot(bot_id: str, request: Request) -> BotRecord:
         bot = refresh_universe(bot_id, request)
     bot.status = "running"
     bot.last_error = None
-    _repo(request).save(bot)
+    # Status only — полный save() мог откатить свежий risk из UI.
+    _repo(request).save_runtime(bot)
     # Раньше здесь только меняли status — из‑за этого Start «ничего не делал».
     _scanner(request).log(
         bot_id,
@@ -674,7 +700,8 @@ def stop_bot(bot_id: str, request: Request) -> BotRecord:
     if bot is None:
         raise HTTPException(404, "bot not found")
     bot.status = "stopped"
-    _repo(request).save(bot)
+    # Status only — не трогаем settings_json.
+    _repo(request).save_runtime(bot)
     _scanner(request).stop(bot_id)
     return bot
 
@@ -925,10 +952,14 @@ def list_trades(
     # Эмулируемый баланс: start + все closed PnL + MTM открытых (один проход тикеров).
     from impulse_platform.trading.paper_balance import build_paper_balance
 
-    open_rows = [t for t in trades if t.status == "open"]
-    # Если фильтр status=closed — для equity всё равно нужны open + lifetime realized.
-    if status == "closed":
-        open_rows = [t for t in repo.list_trades(bot_id, status="open", limit=50) if t.status == "open"]
+    # open_count / MTM всегда по полной выборке open — иначе при ?limit=40
+    # (как на странице бота) старые open выпадают из хвоста и счётчик занижается.
+    if status == "open":
+        open_rows = [t for t in trades if t.status == "open"]
+        open_count = len(open_rows)
+    else:
+        open_rows = repo.list_trades(bot_id, status="open", limit=2000)
+        open_count = repo.count_open_trades(bot_id)
     price_cache: dict[str, float] = {}
     if open_rows:
         wanted = {t.symbol.upper() for t in open_rows}
@@ -954,16 +985,17 @@ def list_trades(
     )
     return {
         "trades": [t.model_dump() for t in trades],
-        "open_count": sum(1 for t in trades if t.status == "open"),
+        "open_count": open_count,
         "closed_pnl_shown": round(open_pnl, 4),
         "daily_pnl": repo.daily_realized_pnl(bot_id),
         "paper_balance": paper,
     }
 
 
-# Кэш PNG-thumb карточек: trade_id → (entry_bar_time, ver, data_uri)
+# Кэш PNG-thumb карточек: trade_id → (minute_bucket, ver, data_uri)
+# minute_bucket = wall-clock // 60 — вариант A: картинка обновляется раз в минуту.
 # ver бампать при смене визуала thumb (заливка с бара входа и т.п.).
-_CARD_THUMB_VER = 3  # + линия BE на thumb
+_CARD_THUMB_VER = 5  # якорь PNG = entry_ts→1m, как зона на графике бота
 _CARD_THUMB_CACHE: dict[str, tuple[int, int, str]] = {}
 
 
@@ -1015,21 +1047,34 @@ def _thumb_for_trade(
     *,
     fee_rate: float = 0.00055,
 ) -> str | None:
-    """Thumb data-URI с кэшем по entry_bar_time (не пересобирать на каждый poll)."""
+    """Thumb data-URI: кэш на текущую минуту (график на карточке «двигается» раз/мин).
+
+    Раньше ключ был entry_bar_time — картинка замирала на весь срок сделки.
+    Теперь bucket = floor(now/60): на каждом новом minute poll пересобираем PNG
+    из свежих свечей, между минутами отдаём кэш (poll UI чаще, PNG тяжёлый).
+    """
+    import time as _time
+
     from impulse_platform.trading.card_presenter import build_thumb_data_uri
 
     key = trade.id
-    bar = int(trade.entry_bar_time or trade.entry_ts or 0)
+    # Вариант A: один PNG на wall-clock минуту, независимо от ТФ бота.
+    minute_bucket = int(_time.time()) // 60
     cached = _CARD_THUMB_CACHE.get(key)
-    if cached and cached[0] == bar and cached[1] == _CARD_THUMB_VER and cached[2]:
+    if (
+        cached
+        and cached[0] == minute_bucket
+        and cached[1] == _CARD_THUMB_VER
+        and cached[2]
+    ):
         return cached[2]
     candles = _candles_for_card(request, trade.symbol, interval, limit=100)
     uri = build_thumb_data_uri(candles, trade, fee_rate=float(fee_rate))
     if uri:
-        _CARD_THUMB_CACHE[key] = (bar, _CARD_THUMB_VER, uri)
-        # Не раздувать кэш закрытыми сделками
-        if len(_CARD_THUMB_CACHE) > 200:
-            for old in list(_CARD_THUMB_CACHE.keys())[:50]:
+        _CARD_THUMB_CACHE[key] = (minute_bucket, _CARD_THUMB_VER, uri)
+        # Не раздувать кэш закрытыми сделками (лимит выше: все open, не 50).
+        if len(_CARD_THUMB_CACHE) > 500:
+            for old in list(_CARD_THUMB_CACHE.keys())[:100]:
                 _CARD_THUMB_CACHE.pop(old, None)
     return uri
 
@@ -1054,7 +1099,8 @@ def list_trade_cards(bot_id: str, request: Request, thumbs: int = 1) -> dict[str
     tf = str(bot.settings.timeframe or "1")
     bar_sec = _interval_seconds(tf)
     risk = bot.settings.risk
-    trades = _repo(request).list_trades(bot_id, status="open", limit=50)
+    # Все open (потолок list_trades = 2000), уже ORDER BY entry_ts DESC — новые первые.
+    trades = _repo(request).list_trades(bot_id, status="open", limit=2000)
 
     # Один проход тикеров для всех символов карточек
     price_cache: dict[str, float] = {}
@@ -1076,8 +1122,12 @@ def list_trade_cards(bot_id: str, request: Request, thumbs: int = 1) -> dict[str
         px = price_cache.get(sym)
         if not px:
             px = _last_price(request, sym) or None
-        focus = int(trade.entry_bar_time or trade.entry_ts or 0)
-        show_url = f"/bots/{bot_id}?symbol={sym}"
+        # focus = минутный бар wall-clock entry_ts (якорь зоны на графике).
+        # entry_bar_time в БД не меняем — это бар сигнала, может быть на 15–20м раньше.
+        ets = int(trade.entry_ts or 0)
+        focus = (ets // 60) * 60 if ets > 0 else int(trade.entry_bar_time or 0)
+        # trade=id — overlay рисует зону этой сделки, не все open по паре.
+        show_url = f"/bots/{bot_id}?symbol={sym}&trade={trade.id}"
         if focus:
             show_url += f"&focus={focus}"
         chart_url = f"/api/bots/{bot_id}/cards/{trade.id}/chart?tf={tf}"
@@ -1123,6 +1173,8 @@ def _signal_proxy_for_trade(trade: Any) -> Any:
     """
     from types import SimpleNamespace
 
+    from impulse_platform.trading.card_presenter import chart_entry_bar_time
+
     label = str(trade.signal_label or "")
     wall_price = 0.0
     book_side = ""
@@ -1147,7 +1199,8 @@ def _signal_proxy_for_trade(trade: Any) -> Any:
         signal_type=trade.strategy_id or "",
         side=trade.side,
         close=float(trade.entry_price or 0),
-        signal_timestamp=int(trade.entry_bar_time or trade.entry_ts or 0),
+        # Маркер PNG — минутный бар открытия, как на графике бота, не бар сигнала.
+        signal_timestamp=chart_entry_bar_time(trade),
         label=label,
         confidence=0.0,
         sl=trade.sl,
@@ -1236,7 +1289,10 @@ def trade_card_chart(
     # Модалка: заливка SL/TP + линия BE с бара входа, как на основном графике.
     from impulse_platform.risk.breakeven import break_even_price
 
-    entry_t = int(trade.entry_bar_time or trade.entry_ts or 0)
+    from impulse_platform.trading.card_presenter import chart_entry_bar_time
+
+    # Модалка и график бота стартуют с одной минуты: floor(entry_ts), не entry_bar_time.
+    entry_t = chart_entry_bar_time(trade)
     entry_px = float(trade.entry_price) if trade.entry_price else None
     fee = float(getattr(bot.settings.risk, "taker_fee_rate", 0.00055) or 0.00055)
     be_px = (

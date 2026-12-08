@@ -1,0 +1,100 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Impulse Signals — настройки</title>
+  <style>
+    :root {
+      --bg: #0f1419;
+      --panel: #1a222c;
+      --text: #e7ecf1;
+      --muted: #8b9aab;
+      --accent: #38bdf8;
+      --line: #2a3542;
+      --ok: #22c55e;
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      padding: 24px;
+      background: var(--bg);
+      color: var(--text);
+      font: 14px/1.45 system-ui, -apple-system, Segoe UI, sans-serif;
+      max-width: 520px;
+    }
+    h1 { font-size: 18px; margin: 0 0 8px; }
+    p.hint { color: var(--muted); margin: 0 0 20px; font-size: 13px; }
+    label { display: block; font-size: 12px; color: var(--muted); margin: 0 0 6px; }
+    .box {
+      margin-bottom: 18px;
+      padding: 12px;
+      border: 1px solid var(--line);
+      border-radius: 8px;
+      background: var(--panel);
+    }
+    .box label.radio, .box label.check {
+      display: flex;
+      align-items: flex-start;
+      gap: 10px;
+      color: var(--text);
+      font-size: 13px;
+      cursor: pointer;
+      margin: 0 0 8px;
+    }
+    input[type="text"] {
+      width: 100%;
+      padding: 10px 12px;
+      border-radius: 6px;
+      border: 1px solid var(--line);
+      background: #0f1419;
+      color: var(--text);
+      font: inherit;
+    }
+    button {
+      padding: 10px 16px;
+      border: 0;
+      border-radius: 8px;
+      background: var(--accent);
+      color: #042033;
+      font-weight: 700;
+      cursor: pointer;
+    }
+    #msg { margin-top: 12px; color: var(--ok); font-size: 13px; min-height: 1.2em; }
+    code { background: #0f1419; padding: 1px 5px; border-radius: 4px; }
+  </style>
+</head>
+<body>
+  <h1>Impulse Signals</h1>
+  <p class="hint">Live-сигналы по WebSocket <code>/extension-live</code>. Дома — LAN <code>192.168.1.139:8090</code>, снаружи — белый IP (проброс TCP <b>8090</b> на роутере).</p>
+
+  <div class="box">
+    <label>Сеть</label>
+    <label class="radio"><input type="radio" name="networkMode" value="lan" /> Внутренняя (LAN Wi‑Fi)</label>
+    <label class="radio"><input type="radio" name="networkMode" value="wan" checked /> Внешняя (по IP)</label>
+  </div>
+
+  <div class="box">
+    <label for="serverHost">Host:port API</label>
+    <input id="serverHost" type="text" placeholder="192.168.1.139:8090" />
+  </div>
+
+  <div class="box">
+    <label>Открытие по иконке</label>
+    <label class="radio"><input type="radio" name="uiMode" value="sidepanel" checked /> Боковая панель</label>
+    <label class="radio"><input type="radio" name="uiMode" value="float" /> Отдельное окно</label>
+  </div>
+
+  <div class="box">
+    <label class="check"><input type="checkbox" id="soundEnabled" checked /> Звук нового сигнала</label>
+    <label class="check"><input type="checkbox" id="showReasonLine" checked /> Строка причины под сигналом</label>
+  </div>
+
+  <button type="button" id="btn-save">Сохранить</button>
+  <button type="button" id="btn-open" style="margin-left:8px;background:#243041;color:#e7ecf1">Открыть панель</button>
+  <div id="msg"></div>
+
+  <script src="endpoints.js"></script>
+  <script src="options.js"></script>
+</body>
+</html>

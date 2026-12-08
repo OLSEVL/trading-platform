@@ -1,8 +1,192 @@
 /**
  * Общая шапка: «График» | «Боты» | «Аналитика» | «Лента сделок»
  * + шестерёнка справа → /settings (общие настройки платформы).
+ * + ui_font_size_px / quotes_* из platform_settings.
  */
 (function () {
+  // --- Базовый размер шрифта UI (глобальная настройка) ---
+  const FONT_KEY = "impulse_ui_font_size_px";
+  const FONT_MIN = 12;
+  const FONT_MAX = 22;
+  const FONT_DEF = 16;
+  const QUOTES_VOL_KEY = "impulse_quotes_show_volume_columns";
+  const QUOTES_SORT_COL_KEY = "impulse_quotes_sort_column";
+  const QUOTES_SORT_DIR_KEY = "impulse_quotes_sort_direction";
+  const ORDERBOOK_KEY = "impulse_ui_show_orderbook";
+
+  function clampFontPx(n) {
+    const v = Number(n);
+    if (!Number.isFinite(v)) return FONT_DEF;
+    return Math.max(FONT_MIN, Math.min(FONT_MAX, Math.round(v)));
+  }
+
+  /** Пишет --ui-font-size и font-size на html/body; кэш в localStorage против FOUC. */
+  function applyUiFontSize(px) {
+    const n = clampFontPx(px);
+    const css = n + "px";
+    const root = document.documentElement;
+    root.style.setProperty("--ui-font-size", css);
+    root.style.fontSize = css;
+    if (document.body) document.body.style.fontSize = css;
+    try {
+      localStorage.setItem(FONT_KEY, String(n));
+    } catch (_) {
+      /* private mode */
+    }
+    return n;
+  }
+
+  /** Скрыть/показать колонки Спрос·Объём·Предл. в сайдбаре котировок. */
+  function applyQuotesShowVolumeColumns(show) {
+    const on = show !== false && show !== 0 && show !== "0" && show !== "false";
+    if (document.body) document.body.classList.toggle("quotes-hide-vol", !on);
+    try {
+      localStorage.setItem(QUOTES_VOL_KEY, on ? "1" : "0");
+    } catch (_) {
+      /* ignore */
+    }
+    return on;
+  }
+
+  /** Стакан справа на графиках: CSS + hidden/display + DOM-оверлей на свечах. */
+  function applyUiShowOrderbook(show) {
+    const on = show !== false && show !== 0 && show !== "0" && show !== "false";
+    if (document.body) document.body.classList.toggle("ui-hide-orderbook", !on);
+    document.documentElement.classList.toggle("ui-hide-orderbook-pending", !on);
+    const book = document.getElementById("dash-book");
+    if (book) {
+      book.hidden = !on;
+      // inline !important бьёт .dash-book { display:flex } даже без нового CSS
+      if (on) {
+        book.style.removeProperty("display");
+      } else {
+        book.style.setProperty("display", "none", "important");
+      }
+    }
+    // Volume Data у прайс-оси — тоже «стакан» на графике
+    if (window.ImpulseBookChartVolume && typeof window.ImpulseBookChartVolume.setGlobalGate === "function") {
+      window.ImpulseBookChartVolume.setGlobalGate(on);
+    }
+    try {
+      localStorage.setItem(ORDERBOOK_KEY, on ? "1" : "0");
+    } catch (_) {
+      /* ignore */
+    }
+    try {
+      window.dispatchEvent(new CustomEvent("impulse-orderbook-prefs", { detail: { show: on } }));
+    } catch (_) {
+      /* ignore */
+    }
+    return on;
+  }
+
+  function isOrderbookEnabled() {
+    if (document.body && document.body.classList.contains("ui-hide-orderbook")) return false;
+    try {
+      const ls = localStorage.getItem(ORDERBOOK_KEY);
+      if (ls === "0") return false;
+    } catch (_) {
+      /* ignore */
+    }
+    return true;
+  }
+
+  /** Текущая сортировка котировок (для dashboard/bot.js). */
+  function getQuotesSort() {
+    let col = "";
+    let dir = "desc";
+    try {
+      col = localStorage.getItem(QUOTES_SORT_COL_KEY) || "";
+      dir = localStorage.getItem(QUOTES_SORT_DIR_KEY) || "desc";
+    } catch (_) {
+      /* ignore */
+    }
+    if (col !== "bid" && col !== "ask") col = "";
+    if (dir !== "asc" && dir !== "desc") dir = "desc";
+    return { column: col, direction: dir };
+  }
+
+  function applyQuotesSort(column, direction) {
+    let col = String(column || "");
+    let dir = String(direction || "desc");
+    if (col !== "bid" && col !== "ask") col = "";
+    if (dir !== "asc" && dir !== "desc") dir = "desc";
+    try {
+      localStorage.setItem(QUOTES_SORT_COL_KEY, col);
+      localStorage.setItem(QUOTES_SORT_DIR_KEY, dir);
+    } catch (_) {
+      /* ignore */
+    }
+    // Подсветка заголовков на всех quotes-panel
+    document.querySelectorAll(".quotes-cols .qh-bid, .quotes-cols .qh-ask").forEach((el) => {
+      const isBid = el.classList.contains("qh-bid");
+      const match = (isBid && col === "bid") || (!isBid && col === "ask");
+      el.classList.toggle("qh-sort-active", match);
+      if (match) el.setAttribute("data-sort-dir", dir === "asc" ? "↑" : "↓");
+      else el.removeAttribute("data-sort-dir");
+    });
+    return { column: col, direction: dir };
+  }
+
+  /** PUT частичных quotes-prefs (merge на сервере). */
+  function persistQuotesPrefs(partial) {
+    return fetch("/api/platform/settings", {
+      method: "PUT",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(partial || {}),
+    }).then((r) => (r.ok ? r.json() : null));
+  }
+
+  // Мгновенно из кэша (до ответа API), чтобы не мигал дефолт 16px.
+  try {
+    const cached = localStorage.getItem(FONT_KEY);
+    if (cached != null && cached !== "") applyUiFontSize(cached);
+    const vol = localStorage.getItem(QUOTES_VOL_KEY);
+    if (vol != null) applyQuotesShowVolumeColumns(vol !== "0");
+    const book = localStorage.getItem(ORDERBOOK_KEY);
+    if (book != null) applyUiShowOrderbook(book !== "0");
+    applyQuotesSort(
+      localStorage.getItem(QUOTES_SORT_COL_KEY) || "",
+      localStorage.getItem(QUOTES_SORT_DIR_KEY) || "desc"
+    );
+  } catch (_) {
+    /* ignore */
+  }
+
+  // Актуальные prefs с сервера (источник истины).
+  fetch("/api/platform/settings")
+    .then((r) => (r.ok ? r.json() : null))
+    .then((prefs) => {
+      if (!prefs) return;
+      if (prefs.ui_font_size_px != null) applyUiFontSize(prefs.ui_font_size_px);
+      if (prefs.quotes_show_volume_columns != null) {
+        applyQuotesShowVolumeColumns(prefs.quotes_show_volume_columns);
+      }
+      if (prefs.ui_show_orderbook != null) {
+        applyUiShowOrderbook(prefs.ui_show_orderbook);
+      }
+      applyQuotesSort(prefs.quotes_sort_column, prefs.quotes_sort_direction);
+      // Страницы котировок могут подписаться на смену prefs.
+      try {
+        window.dispatchEvent(new CustomEvent("impulse-quotes-prefs", { detail: prefs }));
+      } catch (_) {
+        /* ignore */
+      }
+    })
+    .catch(() => {
+      /* офлайн / старт без API */
+    });
+
+  // Для /settings и страниц котировок.
+  window.__impulseApplyUiFontSize = applyUiFontSize;
+  window.__impulseApplyQuotesShowVolumeColumns = applyQuotesShowVolumeColumns;
+  window.__impulseApplyUiShowOrderbook = applyUiShowOrderbook;
+  window.__impulseIsOrderbookEnabled = isOrderbookEnabled;
+  window.__impulseApplyQuotesSort = applyQuotesSort;
+  window.__impulseGetQuotesSort = getQuotesSort;
+  window.__impulsePersistQuotesPrefs = persistQuotesPrefs;
+
+  // --- Навигация ---
   const path = location.pathname.replace(/\/$/, "") || "/";
   const isAnalytics =
     path === "/bots/analytics" || /\/bots\/[^/]+\/analytics(\/|$)/.test(path);

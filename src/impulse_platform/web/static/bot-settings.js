@@ -25,6 +25,8 @@
   $("link-bot-bottom").href = botHref;
   $("bot-name-link").href = botHref;
   if ($("link-log")) $("link-log").href = `/bots/${botId}/log`;
+  if ($("link-llm-logs")) $("link-llm-logs").href = `/bots/${botId}/llm-logs`;
+  if ($("link-llm-logs-page")) $("link-llm-logs-page").href = `/bots/${botId}/llm-logs`;
 
   document.querySelectorAll("[data-hint]").forEach((el) => {
     el.textContent = window.impulseHint(el.getAttribute("data-hint"));
@@ -971,6 +973,14 @@
     $("f-tp").value = b.settings.risk.tp_percent;
     // Политика SL→BE (+ буфер / close|wick / порог / trail)
     const risk = b.settings.risk || {};
+    // Доля из JSON (0.00055) → проценты в поле (0.055). Пустое значение = дефолт Bybit.
+    const feePct = (rate, fallback) => {
+      const n = Number(rate);
+      const frac = Number.isFinite(n) && n >= 0 ? n : fallback;
+      return String(Math.round(frac * 1000000) / 10000);
+    };
+    if ($("f-taker-fee")) $("f-taker-fee").value = feePct(risk.taker_fee_rate, 0.00055);
+    if ($("f-maker-fee")) $("f-maker-fee").value = feePct(risk.maker_fee_rate, 0.0002);
     if ($("f-sl-to-be")) {
       const m = risk.sl_to_be_mode || "breakeven";
       $("f-sl-to-be").value = ["off", "entry", "breakeven", "two_step"].includes(m) ? m : "breakeven";
@@ -997,6 +1007,16 @@
     } catch (e) {
       el.value = "{}";
     }
+  }
+
+  /**
+   * Проценты за сторону из поля формы → доля для risk.taker_fee_rate / maker_fee_rate.
+   * 0.055 в поле = 0.00055 в JSON. Пусто или мусор — fallbackPct (тоже в процентах).
+   */
+  function feeFractionFromPct(id, fallbackPct) {
+    const raw = $(id) ? Number($(id).value) : NaN;
+    const pct = Number.isFinite(raw) && raw >= 0 ? raw : fallbackPct;
+    return Math.min(pct, 1) / 100;
   }
 
   /**
@@ -1099,6 +1119,10 @@
         daily_loss_usdt: Number($("f-daily-loss").value),
         sl_percent: Number($("f-sl").value),
         tp_percent: Number($("f-tp").value),
+        // Поле в процентах за сторону → доля, которую читает paper/BE.
+        // 0 — валидная ставка (без комиссии), пустое поле — дефолт Bybit.
+        taker_fee_rate: feeFractionFromPct("f-taker-fee", 0.055),
+        maker_fee_rate: feeFractionFromPct("f-maker-fee", 0.02),
         sl_to_be_mode: ($("f-sl-to-be") && $("f-sl-to-be").value) || "breakeven",
         sl_to_be_trigger: ($("f-sl-to-be-trigger") && $("f-sl-to-be-trigger").value) || "close",
         sl_to_be_buffer_percent: Number($("f-sl-to-be-buffer") && $("f-sl-to-be-buffer").value) || 0,
@@ -1122,6 +1146,8 @@
   $("settings-form").onsubmit = async (ev) => {
     ev.preventDefault();
     try {
+      // Soft-restart скана после Save, если бот был running (scanner.start перезапускает поток).
+      const wasRunning = String((bot && bot.status) || "") === "running";
       const payload = collectSettings();
       bot = await api(`/api/bots/${botId}`, {
         method: "PUT",
@@ -1145,10 +1171,17 @@
       ]);
       // После Save снова показать equity (не сырой starting_balance)
       await loadEquityIntoBalanceField();
-      $("save-msg").textContent = "Сохранено";
+      let saveMsg = "Сохранено";
+      if (wasRunning) {
+        // /start при живом потоке = stop+start (см. BotScannerManager.start)
+        bot = await api(`/api/bots/${botId}/start`, { method: "POST" });
+        fillSettings(bot);
+        saveMsg = "Сохранено · скан перезапущен";
+      }
+      $("save-msg").textContent = saveMsg;
       setTimeout(() => {
         $("save-msg").textContent = "";
-      }, 2000);
+      }, 2500);
     } catch (e) {
       alert(e.message);
     }
@@ -1232,10 +1265,23 @@
   };
 
   if ($("f-strategy")) {
+    // Запоминаем предыдущую strategy, чтобы дефолт universe для RDN ставить только при входе в rdn_*.
+    let prevStrategyForUniverse = currentStrategy();
     $("f-strategy").addEventListener("change", () => {
       applyStrategyUi(currentStrategy());
       // После unpark — заполнить Rdn/LLM-поля из текущего bot.settings
       const st = currentStrategy();
+      const wasRdn = String(prevStrategyForUniverse).indexOf("rdn_") === 0;
+      const isRdn = String(st).indexOf("rdn_") === 0;
+      // Новый RDN-бот / смена impulse→rdn: скан top_n=300 (не трогаем manual whitelist).
+      if (isRdn && !wasRdn && $("f-universe-mode") && $("f-topn")) {
+        const mode = $("f-universe-mode").value;
+        if (mode === "all_linear" || mode === "top_n") {
+          $("f-universe-mode").value = "top_n";
+          $("f-topn").value = "300";
+        }
+      }
+      prevStrategyForUniverse = st;
       if (!bot || !bot.settings) return;
       if (String(st).indexOf("rdn_") === 0) {
         fillRdnCommon(bot.settings.rdn_common || {});

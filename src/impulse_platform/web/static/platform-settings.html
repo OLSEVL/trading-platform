@@ -5,7 +5,7 @@
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
   <title>Настройки · Trading</title>
-  <link rel="stylesheet" href="/static/app.css?v=mobile1" />
+  <link rel="stylesheet" href="/static/app.css?v=hide-book3" />
 </head>
 <body class="page-bot-settings">
   <header class="top">
@@ -18,10 +18,40 @@
 
   <main class="wrap settings-page">
     <p class="page-lead">
-      Параметры на всю платформу: глубина истории свечей на диске (бэктесты и кэш).
+      Параметры на всю платформу: шрифт UI, колонки котировок и глубина истории свечей.
       Настройки ботов — на странице каждого бота.
     </p>
     <form id="plat-form" class="settings-stack">
+      <section class="settings-block" id="sec-ui">
+        <header class="settings-block-head">
+          <h2>Интерфейс</h2>
+          <p>Шрифт и вид списка котировок (сайдбар на графике и странице бота).</p>
+        </header>
+        <div class="settings-grid">
+          <label class="field">
+            <span class="field-label">Размер шрифта, px</span>
+            <input id="f-ui-font-size" type="number" min="12" max="22" step="1" value="16" />
+            <span class="hint">По умолчанию 16. Диапазон 12–22. Меняет масштаб rem по всем страницам.</span>
+          </label>
+          <label class="field">
+            <span class="field-label">Колонки объёма в котировках</span>
+            <span class="row" style="gap:8px;align-items:center;margin-top:4px">
+              <input id="f-quotes-vol-cols" type="checkbox" checked />
+              <span>Показывать Спрос / Объём / Предл.</span>
+            </span>
+            <span class="hint">Выкл. — в списке только тикер (CSS). Поток котировок тот же: цены нужны списку всегда; отдельных REST/WS под колонки объёма нет.</span>
+          </label>
+          <label class="field">
+            <span class="field-label">Стакан на графиках</span>
+            <span class="row" style="gap:8px;align-items:center;margin-top:4px">
+              <input id="f-ui-orderbook" type="checkbox" checked />
+              <span>Показывать стакан</span>
+            </span>
+            <span class="hint">Выкл. — UI скрыт и data path остановлен: без create стакана, без REST-снимка и без Bybit WS orderbook/publicTrade. Логика ботов/Telegram не затрагивается.</span>
+          </label>
+        </div>
+      </section>
+
       <section class="settings-block" id="sec-history">
         <header class="settings-block-head">
           <h2>История пар</h2>
@@ -42,7 +72,7 @@
       </section>
     </form>
   </main>
-  <script src="/static/nav.js?v=nav7"></script>
-  <script src="/static/platform-settings.js?v=1"></script>
+  <script src="/static/nav.js?v=nav12"></script>
+  <script src="/static/platform-settings.js?v=4"></script>
 </body>
 </html>

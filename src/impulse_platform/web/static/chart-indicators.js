@@ -63,6 +63,8 @@
     let liveTimer = null;
     let lastLiveBarTime = null;
     let lastUpsertKey = "";
+    // ПКМ «Скрыть индикаторы»: series сняты, active в LS сохранён, но без REST/upsert до «Показать».
+    let seriesHidden = false;
     // Throttle пересчёта на формирующейся свече (confirm/новый time — сразу)
     const LIVE_THROTTLE_MS = 900;
     // SMC Flow canvas-оверлей: зоны+лейблы, перерисовка на зум/пан
@@ -537,6 +539,13 @@
         pendingReload = false;
         return;
       }
+      // Скрыты через ПКМ — не дергаем /api/market/indicators и не upsert'им бары.
+      if (seriesHidden) {
+        clearSeries();
+        onStatus("ind hidden");
+        pendingReload = false;
+        return;
+      }
       // Уже идёт расчёт — запомним, что нужен ещё один проход после
       if (busy) {
         pendingReload = true;
@@ -619,7 +628,8 @@
      * confirm / смена time бара → сразу; иначе не чаще LIVE_THROTTLE_MS.
      */
     function onLiveBar(bar) {
-      if (!bar || !lastSymbol || !active.length) return;
+      // seriesHidden: список active оставляем для «Показать», сеть не трогаем.
+      if (!bar || !lastSymbol || !active.length || seriesHidden) return;
       const t = Number(bar.time);
       if (!Number.isFinite(t)) return;
 
@@ -884,7 +894,14 @@
           );
         }
       }
-      active = active.filter((a) => String(a.id).includes(":") || catalog.some((m) => m.id === a.id));
+      // Снятые галочки = убрать из active (иначе REST/live upsert продолжаются).
+      active = active.filter(
+        (a) =>
+          picked.has(a.id) &&
+          (String(a.id).includes(":") || catalog.some((m) => m.id === a.id))
+      );
+      // Accept = явное управление списком → снова показываем series, если что-то осталось.
+      seriesHidden = false;
       saveActive();
       closeModal();
       settingsQueue = newly.slice();
@@ -1197,11 +1214,19 @@
         });
         menu.querySelector('[data-act="clear"]').onclick = () => {
           hide();
+          // Только UI off: active в LS остаётся для «Показать», но live REST/upsert стоп.
+          seriesHidden = true;
+          pendingReload = false;
+          if (liveTimer) {
+            clearTimeout(liveTimer);
+            liveTimer = null;
+          }
           clearSeries();
           onStatus("ind hidden");
         };
         menu.querySelector('[data-act="show"]').onclick = () => {
           hide();
+          seriesHidden = false;
           if (lastSymbol) reload(lastSymbol, lastInterval);
         };
       });
@@ -1241,6 +1266,8 @@
       onLiveBar,
       clear: clearSeries,
       getActive: activeIds,
+      /** false после ПКМ «Скрыть» — сеть индикаторов не должна идти. */
+      isVisible: () => !seriesHidden,
       ensureCatalog,
       applyHostMarkers,
       getLastIndMarkers: () => lastIndMarkers.slice(),

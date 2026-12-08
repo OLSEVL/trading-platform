@@ -24,7 +24,8 @@ def _key(bot_id: str, chat_id: str) -> str:
 
 
 def _default() -> dict[str, Any]:
-    return {"step": STEP_MENU, "instrument": None}
+    # menu_kind: all | commodity | forex | both. all — топ плюс закреплённые пары.
+    return {"step": STEP_MENU, "instrument": None, "menu_kind": "all"}
 
 
 def get(bot_id: str, chat_id: str) -> dict[str, Any]:
@@ -36,9 +37,15 @@ def get(bot_id: str, chat_id: str) -> dict[str, Any]:
             _store.pop(k, None)
             return _default()
         st = dict(row[1])
+    # menu_kind нельзя терять: put() собирает новое состояние из get().
+    # Иначе «Обновить» сбрасывал бы выбранный вид на общий список.
+    kind = str(st.get("menu_kind") or "all")
+    if kind not in {"all", "commodity", "forex", "both"}:
+        kind = "all"
     return {
         "step": str(st.get("step") or STEP_MENU),
         "instrument": str(st["instrument"]) if st.get("instrument") else None,
+        "menu_kind": kind,
     }
 
 

@@ -5,7 +5,7 @@ from __future__ import annotations
 from typing import Any
 
 from impulse_platform.rdn_types import RdnSweepSignal
-from impulse_platform.strategies.rdn.common import atr, empty_result, last_swings
+from impulse_platform.strategies.rdn.common import atr, empty_result, last_swings, live_bar
 
 
 def analyze_rdn_sweep(
@@ -38,16 +38,19 @@ def analyze_rdn_sweep(
     if not highs and not lows:
         return empty_result()
     sig: RdnSweepSignal | None = None
-    last = window[-1]
+    # Закрепление (reclaim) — на текущей незакрытой свече.
+    # Прокол ищем на закрытых барах до неё (как раньше window[:-1]).
+    last = live_bar(closed, partial)
+    pierce_bars = closed[-6:-1] if len(closed) >= 6 else closed[:-1]
     # Лонг-закол: прокол лоя вниз, потом close выше лоя
     if lows:
         extreme = min(lows[-5:]) if lows else lows[-1]
-        pierced = any(float(b["low"]) < extreme * (1.0 - pierce_pct) for b in window[:-1])
+        pierced = any(float(b["low"]) < extreme * (1.0 - pierce_pct) for b in pierce_bars)
         reclaimed = float(last["close"]) > extreme if require_beyond else float(last["high"]) > extreme
         green = float(last["close"]) > float(last["open"])
         if pierced and reclaimed and green:
             price = float(last["close"])
-            pierce_low = min(float(b["low"]) for b in window[:-1])
+            pierce_low = min(float(b["low"]) for b in pierce_bars)
             sl = pierce_low * (1.0 - stop_pct)
             tp = price + max(a, price - pierce_low) * 1.2
             sig = RdnSweepSignal(
@@ -66,12 +69,12 @@ def analyze_rdn_sweep(
     # Шорт-закол
     if sig is None and highs:
         extreme = max(highs[-5:]) if highs else highs[-1]
-        pierced = any(float(b["high"]) > extreme * (1.0 + pierce_pct) for b in window[:-1])
+        pierced = any(float(b["high"]) > extreme * (1.0 + pierce_pct) for b in pierce_bars)
         reclaimed = float(last["close"]) < extreme if require_beyond else float(last["low"]) < extreme
         red = float(last["close"]) < float(last["open"])
         if pierced and reclaimed and red:
             price = float(last["close"])
-            pierce_hi = max(float(b["high"]) for b in window[:-1])
+            pierce_hi = max(float(b["high"]) for b in pierce_bars)
             sl = pierce_hi * (1.0 + stop_pct)
             tp = price - max(a, pierce_hi - price) * 1.2
             sig = RdnSweepSignal(

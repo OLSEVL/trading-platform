@@ -5,10 +5,15 @@
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
   <title>Bot · Trading</title>
-  <link rel="stylesheet" href="/static/app.css?v=mobile-book2" />
-  <!-- Свечи выбранной пары стартуют вместе с HTML, не после бота и списка скриптов. -->
+  <link rel="stylesheet" href="/static/app.css?v=hide-book3" />
+  <!-- Ранний флаг скрытия стакана (до nav.js) — иначе при кэше старого CSS стакан мигает/остаётся. -->
   <script>
     (function () {
+      try {
+        if (localStorage.getItem("impulse_ui_show_orderbook") === "0") {
+          document.documentElement.classList.add("ui-hide-orderbook-pending");
+        }
+      } catch (e) { /* private mode */ }
       var q = new URLSearchParams(location.search);
       var sym = (q.get("symbol") || "").toUpperCase();
       if (!sym) return;
@@ -54,6 +59,7 @@
           <a id="link-cards" href="#">Карточки</a>
           <a id="link-backtest" href="#">Бэктест</a>
           <a id="link-log" href="#">Лог скана</a>
+          <a id="link-llm-logs" href="#">Логи LLM</a>
           <a id="link-settings" href="#">Настройки</a>
         </div>
       </div>
@@ -73,17 +79,26 @@
     </nav>
     <!-- Пары / график / сигналы на всю высоту; лог и круг — на /bots/{id}/log -->
     <div class="bot-layout" id="bot-layout" data-mobile-pane="chart">
-      <section class="panel bot-side-panel" data-bot-pane="pairs">
-        <!-- Как .dash-aside-head на главной: заголовок + Обновить + фильтр -->
+      <!-- Котировки как в Tiger.com: Тикер / Спрос / Объём / Предл. -->
+      <section class="panel bot-side-panel quotes-panel" data-bot-pane="pairs">
         <div class="bot-aside-head">
-          <!-- Поиск + обновление цен/оборота справа внутри поля -->
           <div class="sym-search">
-            <input id="sym-filter" placeholder="Поиск инструмента…" autocomplete="off" aria-label="Поиск инструмента" />
-            <button class="sym-search-refresh" id="btn-refresh-tickers" type="button" title="Обновить цены/оборот" aria-label="Обновить">↻</button>
+            <input id="sym-filter" placeholder="Поиск…" autocomplete="off" aria-label="Поиск инструмента" />
+            <!-- Очистка поля поиска (цены крутятся сами раз в 1с) -->
+            <button class="sym-search-clear" id="btn-clear-sym-filter" type="button" title="Очистить поиск" aria-label="Очистить поиск">×</button>
           </div>
-          <p class="hint">имя · (оборот, цена, %)</p>
         </div>
-        <div id="symbols" class="side-list"></div>
+        <!-- Одна CSS-сетка (subgrid): ширина панели растёт с данными -->
+        <div class="quotes-body">
+          <div class="quotes-cols" aria-hidden="true">
+            <span class="qh-mark"></span>
+            <span class="qh-sym">Тикер</span>
+            <span class="qh-bid">Спрос</span>
+            <span class="qh-vol">Объём</span>
+            <span class="qh-ask">Предл.</span>
+          </div>
+          <div id="symbols" class="side-list quotes-list" role="listbox" aria-label="Котировки"></div>
+        </div>
       </section>
       <!-- Центр: тот же паттерн, что .dash-chart на главной (toolbar + OHLC + canvas) -->
       <section class="panel chart-panel bot-chart-panel" data-bot-pane="chart">
@@ -318,17 +333,19 @@
       </section>
     </div>
   </main>
-  <script src="/static/nav.js?v=nav7"></script>
+  <script src="/static/nav.js?v=nav12"></script>
+  <script src="/static/live-tickers.js?v=1"></script>
   <script src="/static/live-kline.js?v=smooth2"></script>
-  <script src="/static/live-orderbook.js?v=ob-ms35"></script>
+  <script src="/static/live-orderbook.js?v=ob-dp1"></script>
   <script src="/static/indicator-help.js?v=help2"></script>
   <script src="/static/smc-flow-overlay.js?v=smcframe1"></script>
-  <script src="/static/chart-indicators.js?v=smcframe1"></script>
+  <script src="/static/chart-indicators.js?v=ind-hide1"></script>
   <script src="/static/chart-price-format.js?v=pf2"></script>
-  <script src="/static/chart-history-cache.js?v=ch7"></script>
-  <script src="/static/chart-trade-overlay.js?v=to9-frame"></script>
-  <script src="/static/chart-book-volume.js?v=bv11"></script>
+  <script src="/static/chart-time-format.js?v=kyiv1"></script>
+  <script src="/static/chart-history-cache.js?v=warm24"></script>
+  <script src="/static/chart-trade-overlay.js?v=to15-zone-ets"></script>
+  <script src="/static/chart-book-volume.js?v=gate3"></script>
 
-  <script src="/static/bot.js?v=mobile-book2"></script>
+  <script src="/static/bot.js?v=chart-kyiv1"></script>
 </body>
 </html>

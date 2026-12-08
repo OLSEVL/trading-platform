@@ -69,7 +69,8 @@ class PaperEngine:
         risk: BotRiskSettings,
     ) -> tuple[bool, str]:
         """Occupancy + max_open + daily_loss."""
-        open_trades = self.repo.list_trades(bot_id, status="open")
+        # limit высокий: дефолт list_trades=200 иначе max_open/occupancy смотрят неполный список
+        open_trades = self.repo.list_trades(bot_id, status="open", limit=2000)
         if cfg.flag(impulse_cfg, "occupancy_blocks_paper", True):
             scope = cfg.occupancy_scope(impulse_cfg)
             if scope == "bot" and open_trades:
@@ -110,10 +111,11 @@ class PaperEngine:
         risk: BotRiskSettings,
         bar_seconds: int = 60,
     ) -> BotTrade | None:
-        """Открыть paper/demo/live по сигналу. None если риск запретил."""
-        # Rdn-сигналы могут нести явные sl/tp; иначе — %% из risk
-        sl_px = getattr(signal, "sl", None)
-        tp_px = getattr(signal, "tp", None)
+        """Открыть paper/demo/live по сигналу. None если риск запретил.
+
+        SL/TP только из risk.sl_percent / risk.tp_percent. Уровни на RDN-сигнале
+        (стоп за импульсом, тейк зеркалом) в сделку не попадают.
+        """
         return self._open_trade(
             bot_id=bot_id,
             symbol=signal.symbol,
@@ -124,8 +126,6 @@ class PaperEngine:
             entry_bar_time=int(signal.signal_timestamp),
             strategy_id=signal.strategy_id,
             signal_label=signal.label or "",
-            sl_override=float(sl_px) if sl_px not in (None, 0, 0.0) else None,
-            tp_override=float(tp_px) if tp_px not in (None, 0, 0.0) else None,
         )
 
     def open_manual(
@@ -215,8 +215,6 @@ class PaperEngine:
         entry_bar_time: int,
         strategy_id: str,
         signal_label: str,
-        sl_override: float | None = None,
-        tp_override: float | None = None,
     ) -> BotTrade | None:
         """Общий путь открытия: sizing → executor → insert_trade."""
         # Для demo/live берём lotSizeFilter биржи: qty округляется вниз до qtyStep
@@ -268,17 +266,6 @@ class PaperEngine:
         else:
             sl = ref_price * (1.0 + sl_pct) if sl_pct > 0 else None
             tp = ref_price * (1.0 - tp_pct) if tp_pct > 0 else None
-        # Явные уровни из Rdn-сигнала (если валидны относительно стороны)
-        if sl_override and sl_override > 0:
-            if (side == "long" and sl_override < ref_price) or (
-                side == "short" and sl_override > ref_price
-            ):
-                sl = float(sl_override)
-        if tp_override and tp_override > 0:
-            if (side == "long" and tp_override > ref_price) or (
-                side == "short" and tp_override < ref_price
-            ):
-                tp = float(tp_override)
 
         taker_rate = float(getattr(risk, "taker_fee_rate", DEFAULT_TAKER_FEE) or DEFAULT_TAKER_FEE)
         maker_rate = float(getattr(risk, "maker_fee_rate", 0.0002) or 0.0002)
@@ -337,16 +324,6 @@ class PaperEngine:
             else:
                 sl = fill_entry * (1.0 + sl_pct) if sl_pct > 0 else None
                 tp = fill_entry * (1.0 - tp_pct) if tp_pct > 0 else None
-            if sl_override and sl_override > 0 and (
-                (side == "long" and sl_override < fill_entry)
-                or (side == "short" and sl_override > fill_entry)
-            ):
-                sl = float(sl_override)
-            if tp_override and tp_override > 0 and (
-                (side == "long" and tp_override > fill_entry)
-                or (side == "short" and tp_override < fill_entry)
-            ):
-                tp = float(tp_override)
             # Ставим защиту на бирже по факту фила (TP может быть maker-лимиткой).
             setter = getattr(self.executor, "set_stop_loss", None)
             if setter is not None and sl is not None:

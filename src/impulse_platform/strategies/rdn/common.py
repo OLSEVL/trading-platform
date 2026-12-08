@@ -110,6 +110,27 @@ def find_walls(
     return out
 
 
+def live_bar(closed: list[dict], partial: dict | None) -> dict:
+    """Бар сигнала и цены входа: текущая незакрытая свеча, иначе последняя закрытая.
+
+    Сканер уже отдаёт forming-бар как partial (как Impulse signal_timing=live).
+    signal_timestamp = time этой свечи, close = её текущий close. Тогда
+    entry_bar_time и entry_ts попадают в одну минуту, а не в закрытый бар,
+    который к моменту скана уже на несколько минут в прошлом.
+    Нет partial или в нём нет цены — откат на closed[-1], чтобы бэктест
+    без живой свечи не ломался.
+    """
+    if partial:
+        try:
+            px = float(partial.get("close") or 0)
+            ts = int(partial.get("time") or 0)
+        except (TypeError, ValueError):
+            px, ts = 0.0, 0
+        if px > 0 and ts > 0:
+            return partial
+    return closed[-1]
+
+
 def empty_result() -> dict[str, Any]:
     return {"alerts": [], "paper": None}
 

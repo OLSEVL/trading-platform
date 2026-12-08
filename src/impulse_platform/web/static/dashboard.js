@@ -57,7 +57,12 @@
         window.ImpulseChartHistory.patchBar(selected, $("tf-select").value, bar);
       }
       // Индикаторы следуют за live-свечой (upsert + throttle / confirm)
-      if (indLayer && indLayer.getActive && indLayer.getActive().length) {
+      if (
+        indLayer &&
+        indLayer.getActive &&
+        indLayer.getActive().length &&
+        (!indLayer.isVisible || indLayer.isVisible())
+      ) {
         indLayer.onLiveBar(bar);
       }
     },
@@ -71,13 +76,57 @@
     },
   });
 
-  // Стакан: снимок REST, дельты с того же public linear WS.
-  const liveBook =
-    window.ImpulseLiveOrderbook &&
-    window.ImpulseLiveOrderbook.create({
-      host: $("dash-book"),
-      getPriceFormat: () => priceFmt,
-    });
+  // Стакан: НЕ create при выкл. — иначе REST snapshot + Bybit WS всё равно жрут сеть/CPU.
+  let liveBook = null;
+
+  function orderbookWanted() {
+    if (typeof window.__impulseIsOrderbookEnabled === "function") {
+      return window.__impulseIsOrderbookEnabled();
+    }
+    try {
+      return localStorage.getItem("impulse_ui_show_orderbook") !== "0";
+    } catch (_) {
+      return true;
+    }
+  }
+
+  function ensureLiveBook() {
+    if (!orderbookWanted()) return null;
+    if (!liveBook && window.ImpulseLiveOrderbook) {
+      liveBook = window.ImpulseLiveOrderbook.create({
+        host: $("dash-book"),
+        getPriceFormat: () => priceFmt,
+      });
+    }
+    return liveBook;
+  }
+
+  /** Скрыть UI + снять WS; create снова только после включения. */
+  function forceOrderbookVisibility(show) {
+    const on = show !== false;
+    document.body.classList.toggle("ui-hide-orderbook", !on);
+    document.documentElement.classList.toggle("ui-hide-orderbook-pending", !on);
+    const book = $("dash-book");
+    if (book) {
+      book.hidden = !on;
+      if (on) book.style.removeProperty("display");
+      else book.style.setProperty("display", "none", "important");
+    }
+    if (window.ImpulseBookChartVolume && typeof window.ImpulseBookChartVolume.setGlobalGate === "function") {
+      window.ImpulseBookChartVolume.setGlobalGate(on);
+    }
+    if (!on && liveBook) {
+      liveBook.unsubscribe();
+      liveBook = null;
+    }
+  }
+  try {
+    if (localStorage.getItem("impulse_ui_show_orderbook") === "0") {
+      forceOrderbookVisibility(false);
+    }
+  } catch (_) {
+    /* ignore */
+  }
 
   async function api(path) {
     const res = await fetch(path);
@@ -100,13 +149,18 @@
   }
 
   function fmtTime(ts) {
+    // Плашка над графиком — Europe/Kyiv, как ось и история сделок.
+    const clock = window.ImpulseChartTime;
+    if (clock) return clock.formatOhlc(ts);
     if (!ts) return "—";
     const d = new Date(ts * 1000);
     return d.toLocaleString("ru-RU", {
+      timeZone: "Europe/Kyiv",
       day: "2-digit",
       month: "2-digit",
       hour: "2-digit",
       minute: "2-digit",
+      hour12: false,
     });
   }
 
@@ -181,6 +235,13 @@
         // false: длинные подписи (6–8 знаков) не прячутся
         entireTextOnly: false,
       },
+      // Кроссхейр шкалы в Киеве. Метки баров не сдвигаем.
+      localization: {
+        locale: "ru-RU",
+        timeFormatter: window.ImpulseChartTime
+          ? window.ImpulseChartTime.timeFormatter
+          : undefined,
+      },
       timeScale: {
         borderColor: "#2b3139",
         timeVisible: true,
@@ -188,6 +249,9 @@
         rightOffset: 8,
         barSpacing: 8,
         minBarSpacing: 3,
+        tickMarkFormatter: window.ImpulseChartTime
+          ? window.ImpulseChartTime.tickMarkFormatter
+          : undefined,
       },
       // Пан: колёсико (гориз. сдвиг) + drag; touch-drag
       handleScroll: {
@@ -297,27 +361,183 @@
     }
   }
 
+  /** Цена как в Tiger: запятая, адаптивные знаки после запятой. */
+  function fmtQuotePx(n) {
+    const v = Number(n);
+    if (!Number.isFinite(v) || v <= 0) return "—";
+    let d = 2;
+    const a = Math.abs(v);
+    if (a < 0.0001) d = 8;
+    else if (a < 0.01) d = 6;
+    else if (a < 1) d = 5;
+    else if (a < 100) d = 3;
+    else if (a < 1000) d = 2;
+    return v.toFixed(d).replace(".", ",");
+  }
+
+  /** Объём bid1Size → 1,6K / 20K / 1,08M (европейский формат Tiger). */
+  function fmtQuoteVol(n) {
+    const v = Number(n);
+    if (!Number.isFinite(v) || v <= 0) return "—";
+    if (v >= 1e6) return `${(v / 1e6).toFixed(v >= 1e7 ? 1 : 2).replace(".", ",")}M`;
+    if (v >= 1e3) return `${(v / 1e3).toFixed(v >= 1e4 ? 0 : 1).replace(".", ",")}K`;
+    return String(Math.round(v * 100) / 100).replace(".", ",");
+  }
+
+  /** Маркер слева: зелёный ↑ / красный ↓ / жёлтый ≈0 — имитация цветных меток Tiger. */
+  function quoteMarkClass(pcnt) {
+    const p = Number(pcnt) || 0;
+    if (p > 0.002) return "q-up";
+    if (p < -0.002) return "q-down";
+    return "q-flat";
+  }
+
+  /** Патч ячеек существующей строки (без замены DOM — F12 inline живёт). */
+  function patchDashQuoteRow(el, t, active) {
+    const bid = t.bid > 0 ? t.bid : t.last_price;
+    const ask = t.ask > 0 ? t.ask : t.last_price;
+    const vol = t.bid_size > 0 ? t.bid_size : 0;
+    const pcnt = Number(t.price24h_pcnt || 0);
+    const bidTxt = fmtQuotePx(bid);
+    const askTxt = fmtQuotePx(ask);
+    const volTxt = fmtQuoteVol(vol);
+    const mark = el.querySelector(".q-mark");
+    const bidEl = el.querySelector(".q-bid");
+    const volEl = el.querySelector(".q-vol");
+    const askEl = el.querySelector(".q-ask");
+    if (mark) mark.className = `q-mark ${quoteMarkClass(pcnt)}`;
+    if (bidEl && bidEl.textContent !== bidTxt) bidEl.textContent = bidTxt;
+    if (volEl && volEl.textContent !== volTxt) volEl.textContent = volTxt;
+    if (askEl && askEl.textContent !== askTxt) askEl.textContent = askTxt;
+    el.title = `${t.symbol}  bid ${bid}  ask ${ask}  ${pcnt >= 0 ? "+" : ""}${(pcnt * 100).toFixed(2)}%`;
+    el.classList.toggle("active", !!active);
+    el.setAttribute("aria-selected", active ? "true" : "false");
+  }
+
+  /** Объём для сортировки: bid→bid_size, ask→ask_size. */
+  function quoteSortValue(t, col) {
+    if (col === "bid") return Number(t && t.bid_size) || 0;
+    if (col === "ask") return Number(t && t.ask_size) || 0;
+    return 0;
+  }
+
+  function sortedTickers(list) {
+    const sort =
+      (typeof window.__impulseGetQuotesSort === "function" && window.__impulseGetQuotesSort()) ||
+      { column: "", direction: "desc" };
+    if (!sort.column) return list;
+    const mul = sort.direction === "asc" ? 1 : -1;
+    return list.slice().sort((a, b) => {
+      const d = quoteSortValue(a, sort.column) - quoteSortValue(b, sort.column);
+      if (d !== 0) return d * mul;
+      return String(a.symbol).localeCompare(String(b.symbol));
+    });
+  }
+
+  function paintQuotesSortHeaders() {
+    if (typeof window.__impulseApplyQuotesSort === "function") {
+      const s =
+        (typeof window.__impulseGetQuotesSort === "function" && window.__impulseGetQuotesSort()) ||
+        {};
+      window.__impulseApplyQuotesSort(s.column || "", s.direction || "desc");
+    }
+  }
+
+  function onQuotesSortClick(col) {
+    const cur =
+      (typeof window.__impulseGetQuotesSort === "function" && window.__impulseGetQuotesSort()) ||
+      { column: "", direction: "desc" };
+    let nextCol = col;
+    let nextDir = "desc";
+    if (cur.column === col) {
+      if (cur.direction === "desc") nextDir = "asc";
+      else {
+        nextCol = "";
+        nextDir = "desc";
+      }
+    }
+    if (typeof window.__impulseApplyQuotesSort === "function") {
+      window.__impulseApplyQuotesSort(nextCol, nextDir);
+    }
+    if (typeof window.__impulsePersistQuotesPrefs === "function") {
+      window.__impulsePersistQuotesPrefs({
+        quotes_sort_column: nextCol,
+        quotes_sort_direction: nextDir,
+      }).catch(() => {});
+    }
+    // Состав порядка меняется — сброс sig, полный rebuild.
+    const root = $("symbols");
+    if (root) root.dataset.listSig = "";
+    renderList();
+  }
+
+  function wireQuotesSortHeaders() {
+    const cols = document.querySelector(".quotes-cols");
+    if (!cols || cols.dataset.sortWired) return;
+    cols.dataset.sortWired = "1";
+    cols.removeAttribute("aria-hidden");
+    const bid = cols.querySelector(".qh-bid");
+    const ask = cols.querySelector(".qh-ask");
+    if (bid) {
+      bid.title = "Сортировка по объёму спроса (bid_size)";
+      bid.addEventListener("click", () => onQuotesSortClick("bid"));
+    }
+    if (ask) {
+      ask.title = "Сортировка по объёму предложения (ask_size)";
+      ask.addEventListener("click", () => onQuotesSortClick("ask"));
+    }
+    paintQuotesSortHeaders();
+  }
+
+  /** Сайдбар котировок: Тикер | Спрос | Объём | Предл. (как Tiger.com). */
   function renderList() {
+    const root = $("symbols");
     const q = ($("sym-filter").value || "").trim().toUpperCase();
-    const rows = tickers.filter((t) => !q || t.symbol.includes(q));
-    $("symbols").innerHTML = rows
+    const rows = sortedTickers(tickers.filter((t) => !q || t.symbol.includes(q)));
+    const sort =
+      (typeof window.__impulseGetQuotesSort === "function" && window.__impulseGetQuotesSort()) ||
+      {};
+    const listSig =
+      (sort.column || "") +
+      "|" +
+      (sort.direction || "") +
+      "|" +
+      rows.map((t) => t.symbol).join("\0");
+    const existing = root.querySelectorAll(".quotes-row");
+    const canPatch =
+      root.dataset.listSig === listSig &&
+      existing.length === rows.length &&
+      Array.prototype.every.call(existing, (el, i) => el.dataset.sym === rows[i].symbol);
+
+    if (canPatch) {
+      rows.forEach((t, i) => patchDashQuoteRow(existing[i], t, t.symbol === selected));
+      return;
+    }
+
+    root.dataset.listSig = listSig;
+    root.innerHTML = rows
       .map((t) => {
         const active = t.symbol === selected ? "active" : "";
-        const turn = (t.turnover24h / 1e6).toFixed(1);
-        const pcnt = Number(t.price24h_pcnt || 0) * 100;
-        const pcntCls = pcnt >= 0 ? "pcnt-up" : "pcnt-down";
-        const pcntTxt = `${pcnt >= 0 ? "+" : ""}${pcnt.toFixed(2)}%`;
-        // Одна строка: SYMBOL (оборот, цена, %)
-        return `<div class="sym ${active}" data-sym="${t.symbol}" title="${t.symbol}">
-          <span class="sym-name">${t.symbol}</span>
-          <span class="sym-meta">(${turn}M, ${t.last_price}, <span class="${pcntCls}">${pcntTxt}</span>)</span>
+        const bid = t.bid > 0 ? t.bid : t.last_price;
+        const ask = t.ask > 0 ? t.ask : t.last_price;
+        const vol = t.bid_size > 0 ? t.bid_size : 0;
+        const pcnt = Number(t.price24h_pcnt || 0);
+        const pcntTxt = `${pcnt >= 0 ? "+" : ""}${(pcnt * 100).toFixed(2)}%`;
+        const title = `${t.symbol}  bid ${bid}  ask ${ask}  ${pcntTxt}`;
+        return `<div class="sym quotes-row ${active}" data-sym="${t.symbol}" title="${title}" role="option" aria-selected="${active ? "true" : "false"}">
+          <span class="q-mark ${quoteMarkClass(pcnt)}" aria-hidden="true"></span>
+          <span class="q-sym">${t.symbol}</span>
+          <span class="q-bid">${fmtQuotePx(bid)}</span>
+          <span class="q-vol">${fmtQuoteVol(vol)}</span>
+          <span class="q-ask">${fmtQuotePx(ask)}</span>
         </div>`;
       })
       .join("");
-    $("symbols").querySelectorAll(".sym").forEach((el) => {
+    root.querySelectorAll(".sym").forEach((el) => {
       el.onclick = () => loadSymbol(el.dataset.sym);
       el.onmouseenter = () => prefetchSymbol(el.dataset.sym);
     });
+    paintQuotesSortHeaders();
   }
 
   function markSymbolActive(symbol) {
@@ -564,7 +784,11 @@
     syncTradeOverlay();
     applyDashEntryMarkers();
     // После setData — отдать стакану цену/масштаб графика
-    if (window.ImpulseBookChartVolume && window.ImpulseBookChartVolume.publishViewport) {
+    if (
+      orderbookWanted() &&
+      window.ImpulseBookChartVolume &&
+      window.ImpulseBookChartVolume.publishViewport
+    ) {
       requestAnimationFrame(() => window.ImpulseBookChartVolume.publishViewport());
     }
     return true;
@@ -662,7 +886,10 @@
     ensureChart();
     syncManualTradeForm();
     $("chart-title").textContent = symbol;
-    if (liveBook) liveBook.subscribe(symbol);
+    // Стакан: create+subscribe только если включён в /settings.
+    const book = ensureLiveBook();
+    if (book) book.subscribe(symbol);
+    else if (liveBook) liveBook.unsubscribe();
 
     const H = window.ImpulseChartHistory;
     const gen = H.nextGen();
@@ -686,7 +913,11 @@
         if (lastOhlc) paintTooltip(lastOhlc);
         // После tickSize (XAU 0.01) — пересобрать стакан и вертикальные объёмы
         if (liveBook && typeof liveBook.reprice === "function") liveBook.reprice();
-        if (window.ImpulseBookChartVolume && window.ImpulseBookChartVolume.publishViewport) {
+        if (
+          orderbookWanted() &&
+          window.ImpulseBookChartVolume &&
+          window.ImpulseBookChartVolume.publishViewport
+        ) {
           window.ImpulseBookChartVolume.publishViewport();
         }
       });
@@ -739,16 +970,41 @@
     void fetchDashTrades();
   }
 
-  async function refreshTickers() {
-    $("chart-meta").textContent = "tickers…";
-    tickers = await api("/api/market/tickers?top=80");
+  /** Снимок тикеров (REST из RAM-кэша или WS). Первый вызов ещё выбирает пару. */
+  let dashTickersBootstrapped = false;
+  let liveTickers = null;
+
+  function applyDashTickerRows(rows) {
+    tickers = Array.isArray(rows) ? rows : [];
     renderList();
+    if (dashTickersBootstrapped) return;
+    dashTickersBootstrapped = true;
     const saved = localStorage.getItem("impulse_dash_symbol");
     const tf = localStorage.getItem("impulse_dash_tf");
     if (tf) $("tf-select").value = tf;
     const pick = saved && tickers.some((t) => t.symbol === saved) ? saved : tickers[0]?.symbol;
-    if (pick) await loadSymbol(pick);
-    else $("chart-meta").textContent = "нет данных";
+    if (pick) {
+      loadSymbol(pick).catch((e) => {
+        $("chart-meta").textContent = e.message || "ошибка";
+      });
+    } else {
+      $("chart-meta").textContent = "нет данных";
+    }
+  }
+
+  async function refreshTickers() {
+    $("chart-meta").textContent = "tickers…";
+    const rows = await api("/api/market/tickers?top=80");
+    applyDashTickerRows(rows);
+  }
+
+  function ensureLiveTickers() {
+    if (liveTickers || !window.ImpulseLiveTickers) return liveTickers;
+    liveTickers = window.ImpulseLiveTickers.create({
+      top: 80,
+      onTickers: applyDashTickerRows,
+    });
+    return liveTickers;
   }
 
   $("btn-refresh-tickers").onclick = () => refreshTickers().catch((e) => alert(e.message));
@@ -771,12 +1027,31 @@
   if ($("btn-mt-buy")) $("btn-mt-buy").onclick = () => manualTrade("buy");
   if ($("btn-mt-sell")) $("btn-mt-sell").onclick = () => manualTrade("sell");
 
+  window.addEventListener("impulse-orderbook-prefs", (ev) => {
+    const show = !(ev && ev.detail && ev.detail.show === false);
+    forceOrderbookVisibility(show);
+    if (!show) return;
+    const book = ensureLiveBook();
+    if (book && selected) book.subscribe(selected);
+  });
+
   window.addEventListener("beforeunload", () => {
     live.unsubscribe();
     if (liveBook) liveBook.unsubscribe();
+    if (liveTickers) liveTickers.stop();
   });
 
   loadTradeBots().catch(() => {});
+  wireQuotesSortHeaders();
+  window.addEventListener("impulse-quotes-prefs", () => {
+    paintQuotesSortHeaders();
+    const root = $("symbols");
+    if (root) root.dataset.listSig = "";
+    renderList();
+  });
+  // Живые цены с нашего WS; один REST — fallback/быстрый первый кадр из RAM.
+  ensureLiveTickers();
+  if (liveTickers) liveTickers.start();
   refreshTickers().catch((e) => {
     $("symbols").innerHTML = `<p class="muted">${e.message}</p>`;
   });

@@ -5,7 +5,17 @@
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
   <title>График · Trading</title>
-  <link rel="stylesheet" href="/static/app.css?v=mobile1" />
+  <link rel="stylesheet" href="/static/app.css?v=hide-book3" />
+  <!-- Ранний флаг скрытия стакана до nav.js / первого paint. -->
+  <script>
+    (function () {
+      try {
+        if (localStorage.getItem("impulse_ui_show_orderbook") === "0") {
+          document.documentElement.classList.add("ui-hide-orderbook-pending");
+        }
+      } catch (e) { /* private mode */ }
+    })();
+  </script>
   <!-- Lightweight Charts: свечи, объём, оси, зум/пан -->
   <script src="https://unpkg.com/lightweight-charts@4.2.0/dist/lightweight-charts.standalone.production.js"></script>
 </head>
@@ -20,15 +30,26 @@
   <!-- Full-bleed: сайдбар + холст на всю высоту окна (без max-width) -->
   <main class="dash">
     <!-- Список пар Bybit (тикеры REST); клик грузит историю и подписывает WS -->
-    <aside class="dash-aside panel-flat">
+    <!-- Котировки как в Tiger.com: плотная таблица Тикер / Спрос / Объём / Предл. -->
+    <aside class="dash-aside panel-flat quotes-panel">
       <div class="dash-aside-head">
         <!-- Поиск + кнопка обновления тикеров справа внутри поля -->
         <div class="sym-search">
-          <input id="sym-filter" placeholder="Поиск инструмента…" autocomplete="off" aria-label="Поиск инструмента" />
+          <input id="sym-filter" placeholder="Поиск…" autocomplete="off" aria-label="Поиск инструмента" />
           <button class="sym-search-refresh" id="btn-refresh-tickers" type="button" title="Обновить" aria-label="Обновить">↻</button>
         </div>
       </div>
-      <div id="symbols" class="side-list dash-syms"></div>
+      <!-- Одна CSS-сетка (subgrid): ширина по самому широкому тикеру/цене, без налезания -->
+      <div class="quotes-body">
+        <div class="quotes-cols" aria-hidden="true">
+          <span class="qh-mark"></span>
+          <span class="qh-sym">Тикер</span>
+          <span class="qh-bid">Спрос</span>
+          <span class="qh-vol">Объём</span>
+          <span class="qh-ask">Предл.</span>
+        </div>
+        <div id="symbols" class="side-list dash-syms quotes-list" role="listbox" aria-label="Котировки"></div>
+      </div>
     </aside>
 
     <section class="dash-chart panel-flat">
@@ -261,17 +282,19 @@
       </div>
     </aside>
   </main>
-  <script src="/static/nav.js?v=nav7"></script>
+  <script src="/static/nav.js?v=nav12"></script>
+  <script src="/static/live-tickers.js?v=1"></script>
   <script src="/static/live-kline.js?v=smooth2"></script>
-  <script src="/static/live-orderbook.js?v=ob-ms35"></script>
+  <script src="/static/live-orderbook.js?v=ob-dp1"></script>
   <script src="/static/indicator-help.js?v=help2"></script>
   <script src="/static/smc-flow-overlay.js?v=smcframe1"></script>
-  <script src="/static/chart-indicators.js?v=smcframe1"></script>
+  <script src="/static/chart-indicators.js?v=ind-hide1"></script>
   <script src="/static/chart-price-format.js?v=pf2"></script>
-  <script src="/static/chart-history-cache.js?v=ch6"></script>
+  <script src="/static/chart-time-format.js?v=kyiv1"></script>
+  <script src="/static/chart-history-cache.js?v=warm24"></script>
   <script src="/static/chart-trade-overlay.js?v=to9-frame"></script>
-  <script src="/static/chart-book-volume.js?v=bv11"></script>
+  <script src="/static/chart-book-volume.js?v=gate3"></script>
 
-  <script src="/static/dashboard.js?v=bv10"></script>
+  <script src="/static/dashboard.js?v=chart-kyiv1"></script>
 </body>
 </html>

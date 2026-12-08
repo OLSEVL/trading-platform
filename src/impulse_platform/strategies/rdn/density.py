@@ -5,7 +5,7 @@ from __future__ import annotations
 from typing import Any
 
 from impulse_platform.rdn_types import RdnDensitySignal
-from impulse_platform.strategies.rdn.common import empty_result, find_walls
+from impulse_platform.strategies.rdn.common import empty_result, find_walls, live_bar
 
 
 def analyze_rdn_density(
@@ -26,9 +26,10 @@ def analyze_rdn_density(
     walls = find_walls(book, mult=mult, depth=depth)
     if not walls:
         return empty_result()
-    last = closed[-1]
-    price = float((partial or last).get("close") or last["close"])
-    ts = int((partial or last).get("time") or last["time"])
+    # Цена у стены — с формирующейся свечи.
+    last = live_bar(closed, partial)
+    price = float(last["close"])
+    ts = int(last["time"])
     best = walls[0]
     wall_px = float(best["price"])
     book_side = str(best["book_side"])

@@ -5,7 +5,7 @@ from __future__ import annotations
 from typing import Any
 
 from impulse_platform.rdn_types import RdnImpulseBreakSignal
-from impulse_platform.strategies.rdn.common import atr, empty_result, last_swings, nearest_level
+from impulse_platform.strategies.rdn.common import atr, empty_result, last_swings, live_bar, nearest_level
 
 
 def analyze_rdn_impulse_break(
@@ -21,8 +21,8 @@ def analyze_rdn_impulse_break(
     pre = max(0.01, float(cfg.get("pre_break_pct") or 0.03)) / 100.0
     last = closed[-1]
     prev = closed[-2]
-    # partial — если уже пробили на формирующейся
-    bar = partial if partial and float(partial.get("close") or 0) > 0 else last
+    # Пробой на формирующейся свече (live_bar), уровень — по закрытым.
+    bar = live_bar(closed, partial)
     price = float(bar["close"])
     a = atr(closed) or price * 0.002
     highs, lows = last_swings(closed[:-1], lookback=40)

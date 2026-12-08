@@ -179,11 +179,14 @@ def _analyze(req: LlmAnalyzeRequest) -> LlmAnalyzeResult:
         },
     ]
 
-    # Для логов: урезанный request без гигантских OHLC (оставляем meta + хвост)
+    # Для bot_llm_logs / страницы логов: messages как ушло в OpenRouter + meta.
+    # User JSON с OHLC может быть большим — MEDIUMTEXT выдержит; UI при списке ужимает.
     request_log = {
         "model": cfg.model,
         "temperature": float(cfg.temperature),
         "max_tokens": int(cfg.max_tokens),
+        "timeout_sec": int(cfg.timeout_sec),
+        "messages": messages,
         "payload_meta": {
             "instrument": symbol,
             "user_question": question,

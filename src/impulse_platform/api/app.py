@@ -12,6 +12,7 @@ URL-схема страниц (HTML):
   /bots/{id}/cards       — карточки открытых сделок (сетка + poll)
   /bots/{id}/log         — лог скана + метрики круга
   /bots/{id}/settings    — настройки этого бота (отдельная форма)
+  WS /extension-live     — Chrome-расширение: live-сигналы всех ботов
 
 JSON API лежит под /api (боты, market/candles, tickers).
 Статика (JS/CSS/HTML-ассеты) — /static/...
@@ -22,6 +23,7 @@ JSON API лежит под /api (боты, market/candles, tickers).
 
 from __future__ import annotations
 
+import asyncio
 from contextlib import asynccontextmanager
 from pathlib import Path
 
@@ -30,6 +32,7 @@ from fastapi.responses import FileResponse
 from fastapi.staticfiles import StaticFiles
 
 from impulse_platform.api.routes_bots import router as bots_router
+from impulse_platform.api.routes_extension import router as extension_router
 from impulse_platform.api.routes_market import router as market_router
 from impulse_platform.api.routes_platform import router as platform_router
 from impulse_platform.prefs import apply_to_archive, normalize_platform_settings
@@ -73,6 +76,17 @@ async def lifespan(app: FastAPI):
     apply_to_archive(app.state.archive, plat)
     # Shared HTTP pool (не Client-на-запрос) — критично для скорости скана
     app.state.bybit = BybitMarketData()
+    # Тикеры: один Bybit REST/s → RAM; UI/scanner/HTTP читают кэш (не биржу).
+    from impulse_platform.marketdata.ticker_cache import TickerCache, TickerCacheRefresher
+
+    app.state.ticker_cache = TickerCache()
+    app.state.bybit.ticker_cache = app.state.ticker_cache
+    app.state.ticker_refresher = TickerCacheRefresher(
+        app.state.bybit.fetch_linear_tickers_remote,
+        app.state.ticker_cache,
+        interval_sec=1.0,
+    )
+    app.state.ticker_refresher.start()
     # Один ряд M1. Дыру закрывает фоновый догон, клик его не ждёт.
     from impulse_platform.marketdata.m1_heal import M1Healer
 
@@ -114,8 +128,13 @@ async def lifespan(app: FastAPI):
     app.state.ws.start()
     # Фоновый continuous-scan + кольцевой лог для UI страницы бота
     from impulse_platform.events import EventBus
+    from impulse_platform.extension_hub import ExtensionHub
 
     app.state.events = EventBus()
+    # Chrome-расширение: fan-out signal → WS /extension-live
+    app.state.extension_hub = ExtensionHub(history=200)
+    app.state.extension_hub.bind(loop=asyncio.get_running_loop(), repo=repo)
+    app.state.extension_hub.attach_event_bus(app.state.events)
     app.state.scanner = BotScannerManager(
         repo,
         app.state.bybit,
@@ -164,6 +183,10 @@ async def lifespan(app: FastAPI):
     except Exception:  # noqa: BLE001
         pass
     try:
+        app.state.ticker_refresher.stop()
+    except Exception:  # noqa: BLE001
+        pass
+    try:
         app.state.archive.flush_from_store(app.state.candles)
     except Exception:  # noqa: BLE001
         pass
@@ -178,6 +201,8 @@ app = FastAPI(title="Impulse Platform", version="0.1.0", lifespan=lifespan)
 app.include_router(bots_router, prefix="/api")
 app.include_router(market_router, prefix="/api")
 app.include_router(platform_router, prefix="/api")
+# WS /extension-live + HTTP /api/extension/bots (без prefix — пути абсолютные в роутере)
+app.include_router(extension_router)
 
 
 @app.get("/health")
@@ -259,6 +284,13 @@ def bot_log_page(bot_id: str) -> FileResponse:
     return FileResponse(STATIC_DIR / "bot-log.html")
 
 
+@app.get("/bots/{bot_id}/llm-logs")
+def bot_llm_logs_page(bot_id: str) -> FileResponse:
+    """История OpenRouter bot_llm_logs — как «Логи LLM» на старой platform."""
+    _ = bot_id
+    return FileResponse(STATIC_DIR / "bot-llm-logs.html", headers=_HTML_NO_STORE)
+
+
 @app.get("/bots/{bot_id}/cards")
 def bot_cards_page(bot_id: str) -> FileResponse:
     """Сетка карточек открытых сделок (порт platform /bots/{id}/cards)."""
@@ -275,9 +307,12 @@ def bot_backtest_page(bot_id: str) -> FileResponse:
 
 @app.get("/bots/{bot_id}")
 def bot_page(bot_id: str) -> FileResponse:
-    """Рабочая страница бота: universe, скан, сигналы, график (bot.html)."""
+    """Рабочая страница бота: universe, скан, сигналы, график (bot.html).
+
+    no-store: иначе браузер держит старый HTML со старыми ?v= у bot.js / overlay.
+    """
     _ = bot_id
-    return FileResponse(STATIC_DIR / "bot.html")
+    return FileResponse(STATIC_DIR / "bot.html", headers=_HTML_NO_STORE)
 
 
 def main() -> None:

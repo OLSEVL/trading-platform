@@ -53,7 +53,7 @@ window.IMPULSE_FIELD_HINTS = {
     "top_n — N самых оборотных после фильтров. " +
     "manual — только whitelist. manual_plus_filters — whitelist с учётом оборота.",
   top_n:
-    "Лимит пар только для режима top_n. 0 = без лимита после фильтров. Для all_linear не используется.",
+    "Лимит пар только для режима top_n. По умолчанию 300 (RDN). 0 = без лимита после фильтров. Для all_linear не используется.",
   min_turnover24h:
     "Минимальный 24h turnover (USDT). 0 = без фильтра. На all_linear/top_n отсекает тонкие пары.",
   whitelist:
@@ -79,6 +79,12 @@ window.IMPULSE_FIELD_HINTS = {
     "Stop-loss в % от цены входа. Ставится на бирже после входа (когда live/demo executor готов).",
   tp_percent:
     "Take-profit в % от цены входа. Вместе с SL задаёт R:R сделки. Выход только по SL/TP (без max hold).",
+  taker_fee_rate:
+    "Комиссия taker за одну сторону, в процентах. 0.055 = 0.055% (Bybit non-VIP). " +
+    "Круг market-вход + market-выход = две стороны. Этой ставкой считаются PnL, безубыток и аналитика.",
+  maker_fee_rate:
+    "Комиссия maker за одну сторону, в процентах. 0.02 = 0.02%. " +
+    "Берётся для post-only входа и для тейка лимиткой, если эти режимы включены.",
   sl_to_be_mode:
     "Политика переноса SL после движения к TP: off / entry / BE / two_step (сначала вход, потом BE+буфер).",
   sl_to_be_trigger:

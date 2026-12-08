@@ -509,6 +509,8 @@
           }
           saveDisplayPrefs();
           host.classList.toggle("tick-flash-off", !tickFlashOn || layoutMode === "classic");
+          // ms + вспышки выкл → снять publicTrade; вкл → вернуть
+          syncWsTopics();
         });
       }
       // Цвета вспышек Buy/Sell из ⚙
@@ -1045,6 +1047,8 @@
     }
 
     function onChartViewportEvent(ev) {
+      // Привязка к графику выкл — не гоняем apply/paint на каждый viewport-пульс.
+      if (!chartSyncOn) return;
       const d = ev && ev.detail;
       if (!d) return;
       applyChartViewport(d, false);
@@ -1708,9 +1712,14 @@
      * Публикуем уровни стакана для оверлея на свечах (CustomEvent).
      * chart-book-volume.js рисует горизонтальные бары у прайс-оси.
      */
+    // После выкл. «объёмы на графике» шлём clear один раз, не на каждый paint.
+    let chartVolCleared = false;
+
     function publishChartLevels(askView, bidRows, maxSz, thresholds) {
       if (typeof window === "undefined" || !window.dispatchEvent) return;
       if (!chartVolOn || !wanted) {
+        if (chartVolCleared) return;
+        chartVolCleared = true;
         try {
           window.dispatchEvent(
             new CustomEvent("impulse-orderbook-chart", {
@@ -1722,6 +1731,7 @@
         }
         return;
       }
+      chartVolCleared = false;
       const asks = [];
       const bids = [];
       let maxCluster = 0;
@@ -2013,13 +2023,21 @@
       }
     }
 
+    /** Нужен ли publicTrade: только если UI реально потребляет тики. */
+    function tradesWanted() {
+      // ms-full: лента + footprint-кластера (даже без вспышек)
+      if (layoutMode === "ms-full") return true;
+      // ms: тики только для вспышек на уровнях
+      if (layoutMode === "ms" && tickFlashOn) return true;
+      // classic — без ленты/кластеров/вспышек
+      return false;
+    }
+
     function desiredTopics() {
       if (!wanted) return [];
       const list = [topicBook(wanted)];
-      // publicTrade: ms-full (лента+кластера+вспышки) и ms (вспышки на строках)
-      if (layoutMode === "ms" || layoutMode === "ms-full") {
-        list.push(topicTrade(wanted));
-      }
+      // Не держим publicTrade «на всякий случай» — это лишний WS-трафик Bybit.
+      if (tradesWanted()) list.push(topicTrade(wanted));
       return list;
     }
 

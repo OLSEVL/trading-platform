@@ -2,30 +2,77 @@
 
 from __future__ import annotations
 
+import asyncio
+import logging
 from typing import Any
 
-from fastapi import APIRouter, HTTPException, Request
+from fastapi import APIRouter, HTTPException, Request, WebSocket, WebSocketDisconnect
 
 from impulse_platform.domain import Candle
 from impulse_platform.indicators import INDICATOR_CATALOG, compute_indicators
 from impulse_platform.marketdata.chart_cache import bar_seconds, candle_row, is_contiguous
 
+log = logging.getLogger(__name__)
 router = APIRouter(tags=["market"])
+
+
+def _tickers_from_state(request_or_ws: Request | WebSocket, top: int = 0) -> list[dict]:
+    """Снимок из TickerCache (RAM); fallback — bybit.fetch_linear_tickers (тоже кэш)."""
+    cache = getattr(request_or_ws.app.state, "ticker_cache", None)
+    if cache is not None:
+        rows = cache.get_all() if int(top) <= 0 else cache.get_top(int(top))
+        if rows:
+            return rows
+    rows = request_or_ws.app.state.bybit.fetch_linear_tickers()
+    if int(top) <= 0:
+        return rows
+    return rows[: max(1, min(2000, int(top)))]
 
 
 @router.get("/market/tickers")
 def tickers(request: Request, top: int = 50) -> list[dict]:
     """
-    Linear USDT tickers для UI.
+    Linear USDT tickers для UI — из серверного кэша (не прямой Bybit на каждый запрос).
     top>0 — обрезать список; top<=0 — все пары (нужно сайдбару бота с all_linear ~800).
     """
     try:
-        rows = request.app.state.bybit.fetch_linear_tickers()
+        return _tickers_from_state(request, top)
     except Exception as exc:  # noqa: BLE001
         raise HTTPException(502, str(exc)) from exc
-    if int(top) <= 0:
-        return rows
-    return rows[: max(1, min(2000, int(top)))]
+
+
+@router.websocket("/market/tickers-live")
+async def tickers_live(ws: WebSocket) -> None:
+    """Пуш снимка тикеров из RAM (~1/s при смене generation). Браузер не поллит REST."""
+    await ws.accept()
+    cache = getattr(ws.app.state, "ticker_cache", None)
+    last_gen = -1
+    try:
+        while True:
+            if cache is None:
+                await ws.send_json({"op": "error", "message": "ticker_cache unavailable"})
+                await asyncio.sleep(2.0)
+                continue
+            gen, updated_at, rows = cache.snapshot()
+            if gen != last_gen:
+                await ws.send_json(
+                    {
+                        "op": "tickers",
+                        "generation": gen,
+                        "updated_at": updated_at,
+                        "tickers": rows,
+                    }
+                )
+                last_gen = gen
+            await asyncio.sleep(1.0)
+    except WebSocketDisconnect:
+        log.debug("tickers-live: client disconnected")
+    except Exception:  # noqa: BLE001
+        log.exception("tickers-live: connection error")
+        try:
+            await ws.close()
+        except Exception:  # noqa: BLE001
+            pass
 
 
 @router.get("/market/price-format/{symbol}")

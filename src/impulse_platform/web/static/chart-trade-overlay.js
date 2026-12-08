@@ -43,6 +43,9 @@
   const framePainters = [];
   let drawCount = 0;
   let lastDrawMs = 0;
+  /** Hit-box лейбла/линии «Вход» для клика → история сделок (DOM-canvas fallback). */
+  let entryHits = [];
+  let chartClickWired = false;
 
   const frameRenderer = {
     draw(target) {
@@ -179,6 +182,26 @@
     return best != null ? best : barTimes[0];
   }
 
+  /**
+   * Визуальный якорь зоны/маркера: wall-clock entry_ts → open минутной свечи.
+   * entry_bar_time в БД не трогаем — это бар сигнала; на графике зона должна
+   * совпадать с «активна ~N мин», а не с сигналом на 15–20 свечей раньше.
+   */
+  function zoneEntryTime(trade) {
+    const ts = Number(trade && trade.entry_ts);
+    if (Number.isFinite(ts) && ts > 0) return Math.floor(ts / 60) * 60;
+    const bar = Number(trade && trade.entry_bar_time);
+    return Number.isFinite(bar) && bar > 0 ? bar : null;
+  }
+
+  /** Лейбл линии входа: «Вход (a8722958-425)» — id из сделки, без удлинения UUID. */
+  function entryLineLabel(trade) {
+    const s = String((trade && trade.id) || "").trim();
+    if (!s) return "Вход";
+    const sid = s.length > 14 ? s.slice(0, 8) : s;
+    return `Вход (${sid})`;
+  }
+
   function fmtSignedPct(n, digits) {
     if (!Number.isFinite(n)) return "";
     const d = digits != null ? digits : 2;
@@ -248,25 +271,93 @@
     return move ? `BE — безубыток ${move}${feeTail}` : `BE — безубыток${feeTail}`;
   }
 
+  /** Рисует лейбл; возвращает box {x,y,w,h} для hit-test клика. */
   function drawLabel(ctx, text, x, y, color) {
     const t = String(text || "");
-    if (!t || ![x, y].every(Number.isFinite)) return;
+    if (!t || ![x, y].every(Number.isFinite)) return null;
     ctx.font = "700 11px IBM Plex Sans, Segoe UI, system-ui, sans-serif";
     ctx.textBaseline = "middle";
     ctx.textAlign = "left";
     const tw = ctx.measureText(t).width;
     const th = 16;
     const padX = 5;
+    const w = tw + padX * 2;
     ctx.fillStyle = LABEL_BG;
     if (typeof ctx.roundRect === "function") {
       ctx.beginPath();
-      ctx.roundRect(x, y - th / 2, tw + padX * 2, th, 3);
+      ctx.roundRect(x, y - th / 2, w, th, 3);
       ctx.fill();
     } else {
-      ctx.fillRect(x, y - th / 2, tw + padX * 2, th);
+      ctx.fillRect(x, y - th / 2, w, th);
     }
     ctx.fillStyle = color;
     ctx.fillText(t, x + padX, y);
+    return { x, y, w, h: th };
+  }
+
+  /** URL истории с подсветкой сделки: /bots/trades?bot_id=&trade_id=. */
+  function historyUrl(trade) {
+    const tid = String((trade && trade.id) || "").trim();
+    if (!tid) return null;
+    const q = new URLSearchParams();
+    const bid = String((trade && trade.bot_id) || "").trim();
+    if (bid) q.set("bot_id", bid);
+    q.set("trade_id", tid);
+    return `/bots/trades?${q}`;
+  }
+
+  function goTradeHistory(trade) {
+    const url = historyUrl(trade);
+    if (url) location.href = url;
+  }
+
+  /** Клик по маркеру/бару входа или лейблу «Вход (id)» → история этой сделки. */
+  function wireClicks() {
+    if (!chart || chartClickWired) return;
+    chartClickWired = true;
+    chart.subscribeClick((param) => {
+      if (!param || param.time == null) return;
+      // Unix-sec (наш 1m); business-day объекты LWC не используем.
+      if (typeof param.time === "object") return;
+      const tSec = Number(param.time);
+      if (!Number.isFinite(tSec) || tSec <= 0) return;
+      const step = barTimes.length > 1 ? Number(barTimes[1]) - Number(barTimes[0]) : 60;
+      const rows = tradesForSymbol();
+      for (let i = 0; i < rows.length; i++) {
+        const t = rows[i];
+        const tm = snapTime(zoneEntryTime(t));
+        if (tm == null) continue;
+        if (Math.abs(Number(tm) - tSec) <= Math.max(1, step)) {
+          goTradeHistory(t);
+          return;
+        }
+      }
+    });
+    if (host) {
+      host.addEventListener("click", (ev) => {
+        // Primitive рисует внутри LWC — hit DOM-canvas не нужен (subscribeClick выше).
+        if (usingPrimitive) return;
+        const rect = host.getBoundingClientRect();
+        const x = ev.clientX - rect.left;
+        const y = ev.clientY - rect.top;
+        for (let i = entryHits.length - 1; i >= 0; i--) {
+          const h = entryHits[i];
+          const onLabel =
+            x >= h.x0 && x <= h.x1 && y >= h.y0 && y <= h.y1;
+          const onLine =
+            Number.isFinite(h.lineY) &&
+            Math.abs(y - h.lineY) <= 7 &&
+            x >= h.lineX0 &&
+            x <= h.lineX1;
+          if (onLabel || onLine) {
+            ev.preventDefault();
+            ev.stopPropagation();
+            goTradeHistory(h.trade);
+            return;
+          }
+        }
+      });
+    }
   }
 
   function drawHLine(ctx, x1, x2, y, color) {
@@ -287,13 +378,18 @@
   function tradesForSymbol() {
     const s = String(symbol || "").toUpperCase();
     const all = (trades || []).filter((t) => String(t.symbol || "").toUpperCase() === s);
+    // Deep-link / клик по карточке: только эта сделка.
     if (focusTradeId) {
       const picked = all.filter((t) => String(t.id) === String(focusTradeId));
       if (picked.length) return picked;
     }
     const open = all.filter((t) => t.status === "open");
-    // Открытая позиция приоритетнее, иначе зона старых closed тянется на весь холст.
-    return open.length ? open : all.slice(0, 1);
+    if (open.length) {
+      // Без явного focus — одна самая свежая open, не все позиции на символе.
+      open.sort((a, b) => Number(b.entry_ts || 0) - Number(a.entry_ts || 0));
+      return open.slice(0, 1);
+    }
+    return all.slice(0, 1);
   }
 
   /** Зона сделки в уже подготовленный context (кадр LWC или запасной canvas). */
@@ -304,15 +400,29 @@
     const p2y = (p) => series.priceToCoordinate(p);
     const lastT = barTimes.length ? barTimes[barTimes.length - 1] : null;
     const rows = tradesForSymbol();
+    entryHits = [];
     let drew = 0;
 
     for (let i = 0; i < rows.length; i++) {
       const t = rows[i];
+      // Цена линии — только trade.entry_price (для dry_run = signal.close в БД).
+      // Не берём OHLC бара якоря: иначе time=entry_ts и price=close бара сигнала разъедутся.
       const entry = Number(t.entry_price);
-      const sl = t.sl != null ? Number(t.sl) : NaN;
+      // После SL→BE на closed short/long текущий sl может быть «не с той стороны»;
+      // для зоны предпочитаем initial_sl, если он есть и валиден к стороне.
+      let sl = t.sl != null ? Number(t.sl) : NaN;
+      const initialSl = t.initial_sl != null ? Number(t.initial_sl) : NaN;
       const tp = t.tp != null ? Number(t.tp) : NaN;
       if (!Number.isFinite(entry) || entry <= 0) continue;
-      const t0 = snapTime(t.entry_bar_time || t.entry_ts);
+      if (Number.isFinite(initialSl) && initialSl > 0) {
+        const long = String(t.side) !== "short";
+        const initOk = long ? initialSl < entry : initialSl > entry;
+        const curOk =
+          Number.isFinite(sl) && sl > 0 && (long ? sl < entry : sl > entry);
+        if (initOk && !curOk) sl = initialSl;
+      }
+      // Якорь заливки/линий = entry_ts→1m, не entry_bar_time сигнала.
+      const t0 = snapTime(zoneEntryTime(t));
       if (t0 == null) continue;
       let t1 = lastT;
       if (t.status === "closed" && (t.exit_ts || t.exit_bar_time)) {
@@ -363,7 +473,27 @@
         }
       }
       drawHLine(ctx, x1, x1 + w, yE, COL_ENTRY);
-      drawLabel(ctx, "Вход", x1 + 6, yE, COL_ENTRY);
+      const entryBox = drawLabel(ctx, entryLineLabel(t), x1 + 6, yE, COL_ENTRY);
+      // Hit-zone для клика «Вход (id)» / линии входа → /bots/trades?trade_id=.
+      if (t && t.id) {
+        const hit = {
+          trade: t,
+          lineY: yE,
+          lineX0: x1,
+          lineX1: x1 + w,
+          x0: x1,
+          y0: yE - 8,
+          x1: x1 + w,
+          y1: yE + 8,
+        };
+        if (entryBox) {
+          hit.x0 = entryBox.x;
+          hit.y0 = entryBox.y - entryBox.h / 2;
+          hit.x1 = entryBox.x + entryBox.w;
+          hit.y1 = entryBox.y + entryBox.h / 2;
+        }
+        entryHits.push(hit);
+      }
 
       // Безубыток — опционально (шестерёнка на тулбаре графика → impulse_show_be).
       if (showBe) {
@@ -451,6 +581,8 @@
         new ResizeObserver(schedulePaint).observe(host);
       }
     }
+    // Клик по входу / маркеру → история сделок с ?trade_id=.
+    wireClicks();
     schedulePaint();
   }
 
@@ -476,8 +608,15 @@
     const entry = Number(trade.entry_price);
     const out = [];
     if (Number.isFinite(entry) && entry > 0) out.push(entry);
-    const sl = trade.sl != null ? Number(trade.sl) : NaN;
+    let sl = trade.sl != null ? Number(trade.sl) : NaN;
+    const initialSl = trade.initial_sl != null ? Number(trade.initial_sl) : NaN;
     const tp = trade.tp != null ? Number(trade.tp) : NaN;
+    if (Number.isFinite(entry) && entry > 0 && Number.isFinite(initialSl) && initialSl > 0) {
+      const long = String(trade.side) !== "short";
+      const initOk = long ? initialSl < entry : initialSl > entry;
+      const curOk = Number.isFinite(sl) && sl > 0 && (long ? sl < entry : sl > entry);
+      if (initOk && !curOk) sl = initialSl;
+    }
     if (Number.isFinite(sl) && sl > 0) out.push(sl);
     if (Number.isFinite(tp) && tp > 0) out.push(tp);
     if (showBe) {
@@ -539,14 +678,13 @@
     });
   }
 
-  /** Маркер стрелки на баре входа — дополняет заливку. */
+  /** Маркер стрелки на баре входа — та же сделка, что и заливка (tradesForSymbol). */
   function markers() {
-    const s = String(symbol || "").toUpperCase();
     const out = [];
     const timeSet = new Set(barTimes);
-    (trades || []).forEach((t) => {
-      if (String(t.symbol || "").toUpperCase() !== s) return;
-      const tm = snapTime(t.entry_bar_time || t.entry_ts);
+    tradesForSymbol().forEach((t) => {
+      // Тот же якорь, что и заливка зоны (entry_ts→1m).
+      const tm = snapTime(zoneEntryTime(t));
       if (tm == null || (timeSet.size && !timeSet.has(tm))) return;
       const long = String(t.side) === "long";
       out.push({
@@ -554,7 +692,7 @@
         position: long ? "belowBar" : "aboveBar",
         color: long ? COL_TP : COL_SL,
         shape: long ? "arrowUp" : "arrowDown",
-        text: "Вход",
+        text: entryLineLabel(t),
       });
     });
     return out;
@@ -576,6 +714,8 @@
     getShowBe,
     setShowBe,
     wireDisplaySettings,
+    historyUrl,
+    goTradeHistory,
     SHOW_BE_KEY,
   };
 })(window);

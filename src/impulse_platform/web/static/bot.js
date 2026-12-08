@@ -67,6 +67,7 @@
   }
   $("link-settings").href = `/bots/${botId}/settings`;
   if ($("link-log")) $("link-log").href = `/bots/${botId}/log`;
+  if ($("link-llm-logs")) $("link-llm-logs").href = `/bots/${botId}/llm-logs`;
   if ($("link-cards")) $("link-cards").href = `/bots/${botId}/cards`;
   if ($("link-backtest")) $("link-backtest").href = `/bots/${botId}/backtest`;
 
@@ -110,19 +111,54 @@
     return (Number.isFinite(n) && n > 0 ? n : 1) * 60;
   }
 
-  /** Deep-link с карточки: /bots/{id}?symbol=MAVUSDT&focus=entry_bar_time */
+  /**
+   * Визуальный якорь сделки на графике: entry_ts → open 1m-бара.
+   * entry_bar_time в БД — бар сигнала; для зоны/focus используем wall-clock открытия.
+   */
+  function tradeZoneAnchorTs(trade) {
+    const ts = Number(trade && trade.entry_ts);
+    if (Number.isFinite(ts) && ts > 0) return Math.floor(ts / 60) * 60;
+    const bar = Number(trade && trade.entry_bar_time);
+    return Number.isFinite(bar) && bar > 0 ? bar : null;
+  }
+
+  /**
+   * Deep-link ?trade=id: подтянуть сделку в lastTrades до первого кадра.
+   * Иначе overlay/viewport не знают entry_ts (закрытые выпадают из limit=40/open).
+   */
+  async function hydrateFocusedTrade() {
+    if (!focusedTradeId) return null;
+    const hit = (lastTrades || []).find((t) => String(t.id) === String(focusedTradeId));
+    if (hit) return hit;
+    try {
+      const data = await api(`/api/bots/${botId}/trades?limit=500`);
+      const row = (data.trades || []).find((t) => String(t.id) === String(focusedTradeId));
+      if (row) {
+        lastTrades = [row, ...(lastTrades || []).filter((t) => String(t.id) !== String(row.id))];
+        return row;
+      }
+    } catch (_) {
+      /* ignore */
+    }
+    return null;
+  }
+
+  /** Deep-link с карточки: /bots/{id}?symbol=MAVUSDT&trade=abc&focus=entry_ts(1m) */
   function chartDeepLink() {
     const q = new URLSearchParams(location.search || "");
     const symbol = String(q.get("symbol") || "").toUpperCase();
     const focusN = Number(q.get("focus"));
+    const trade = String(q.get("trade") || "").trim();
     return {
       symbol: symbol || null,
       focus: Number.isFinite(focusN) && focusN > 0 ? focusN : null,
+      // id сделки с карточки — overlay рисует только её зону
+      trade: trade || null,
     };
   }
 
-  /** Держим URL в синхроне с графиком, чтобы F5/шаринг открывали ту же пару. */
-  function writeChartDeepLink(symbol, focusTs) {
+  /** Держим URL в синхроне с графиком, чтобы F5/шаринг открывали ту же пару+сделку. */
+  function writeChartDeepLink(symbol, focusTs, tradeId) {
     try {
       const u = new URL(location.href);
       if (symbol) u.searchParams.set("symbol", String(symbol).toUpperCase());
@@ -132,6 +168,9 @@
       } else {
         u.searchParams.delete("focus");
       }
+      const tid = tradeId != null ? String(tradeId).trim() : "";
+      if (tid) u.searchParams.set("trade", tid);
+      else u.searchParams.delete("trade");
       history.replaceState(null, "", u);
     } catch (_) {
       /* ignore */
@@ -150,13 +189,57 @@
     return `${n}m`;
   }
 
-  // Стакан справа от графика — тот же модуль, что на главной.
-  const liveBook =
-    window.ImpulseLiveOrderbook &&
-    window.ImpulseLiveOrderbook.create({
-      host: $("dash-book"),
-      getPriceFormat: () => priceFmt,
-    });
+  // Стакан: НЕ создаём при ui_show_orderbook=false — иначе REST/WS Bybit всё равно идут.
+  let liveBook = null;
+
+  function orderbookWanted() {
+    if (typeof window.__impulseIsOrderbookEnabled === "function") {
+      return window.__impulseIsOrderbookEnabled();
+    }
+    try {
+      return localStorage.getItem("impulse_ui_show_orderbook") !== "0";
+    } catch (_) {
+      return true;
+    }
+  }
+
+  function ensureLiveBook() {
+    if (!orderbookWanted()) return null;
+    if (!liveBook && window.ImpulseLiveOrderbook) {
+      liveBook = window.ImpulseLiveOrderbook.create({
+        host: $("dash-book"),
+        getPriceFormat: () => priceFmt,
+      });
+    }
+    return liveBook;
+  }
+
+  /** Скрыть UI + снять WS; при включении — lazy create. */
+  function forceOrderbookVisibility(show) {
+    const on = show !== false;
+    document.body.classList.toggle("ui-hide-orderbook", !on);
+    document.documentElement.classList.toggle("ui-hide-orderbook-pending", !on);
+    const book = $("dash-book");
+    if (book) {
+      book.hidden = !on;
+      if (on) book.style.removeProperty("display");
+      else book.style.setProperty("display", "none", "important");
+    }
+    if (window.ImpulseBookChartVolume && typeof window.ImpulseBookChartVolume.setGlobalGate === "function") {
+      window.ImpulseBookChartVolume.setGlobalGate(on);
+    }
+    if (!on && liveBook) {
+      liveBook.unsubscribe();
+      liveBook = null; // следующий create только если снова включат
+    }
+  }
+  try {
+    if (localStorage.getItem("impulse_ui_show_orderbook") === "0") {
+      forceOrderbookVisibility(false);
+    }
+  } catch (_) {
+    /* ignore */
+  }
 
   const live = window.ImpulseLiveKline.create({
     getSeries: () => candleSeries,
@@ -192,7 +275,11 @@
         syncTradeOverlay();
       }
       if (!bar.confirm) return;
-      if (indLayer && indLayer.getActive().length) {
+      if (
+        indLayer &&
+        indLayer.getActive().length &&
+        (!indLayer.isVisible || indLayer.isVisible())
+      ) {
         indLayer.onLiveBar(bar);
       } else if (bot && bot.selected_symbol && candleSeries) {
         try {
@@ -350,25 +437,192 @@
     }
   }
 
-  /** Подтянуть тикеры для второй строки метрик (как /api/market/tickers на главной). */
-  async function refreshTickers() {
-    try {
-      // top=0 → все linear USDT (universe бота может быть ~800 пар)
-      const rows = await api("/api/market/tickers?top=0");
-      const map = {};
-      for (const t of rows || []) {
-        if (t && t.symbol) map[String(t.symbol).toUpperCase()] = t;
-      }
-      tickerBySym = map;
-    } catch (_) {
-      /* сеть — список пар всё равно рисуем без метрик */
+  /** Применить снимок тикеров (REST fallback или WS /market/tickers-live). */
+  function applyTickerRows(rows) {
+    const map = {};
+    for (const t of rows || []) {
+      if (t && t.symbol) map[String(t.symbol).toUpperCase()] = t;
     }
+    tickerBySym = map;
     if (bot) renderSymbols(bot);
   }
 
   /**
-   * Сайдбар пар — как на главной: две строки.
-   * 1) имя пары  2) (оборотM, цена, %) меньшим шрифтом (CSS .bot-side-panel).
+   * Разовый REST из серверного кэша (кнопка universe / fallback до WS).
+   * Секундный poll убран — живые цены идут через ImpulseLiveTickers.
+   */
+  async function refreshTickers() {
+    try {
+      const rows = await api("/api/market/tickers?top=0");
+      applyTickerRows(rows);
+    } catch (_) {
+      /* сеть — список пар всё равно рисуем без метрик */
+    }
+  }
+
+  /** WS-клиент к нашему кэшу тикеров (не Bybit напрямую). */
+  let liveTickers = null;
+  function ensureLiveTickers() {
+    if (liveTickers || !window.ImpulseLiveTickers) return liveTickers;
+    liveTickers = window.ImpulseLiveTickers.create({
+      onTickers: applyTickerRows,
+    });
+    return liveTickers;
+  }
+
+  /** Цена как в Tiger: запятая, адаптивные знаки. */
+  function fmtQuotePx(n) {
+    const v = Number(n);
+    if (!Number.isFinite(v) || v <= 0) return "—";
+    let d = 2;
+    const a = Math.abs(v);
+    if (a < 0.0001) d = 8;
+    else if (a < 0.01) d = 6;
+    else if (a < 1) d = 5;
+    else if (a < 100) d = 3;
+    else if (a < 1000) d = 2;
+    return v.toFixed(d).replace(".", ",");
+  }
+
+  /** Объём bid1 → 1,6K / 20K / 1,08M. */
+  function fmtQuoteVol(n) {
+    const v = Number(n);
+    if (!Number.isFinite(v) || v <= 0) return "—";
+    if (v >= 1e6) return `${(v / 1e6).toFixed(v >= 1e7 ? 1 : 2).replace(".", ",")}M`;
+    if (v >= 1e3) return `${(v / 1e3).toFixed(v >= 1e4 ? 0 : 1).replace(".", ",")}K`;
+    return String(Math.round(v * 100) / 100).replace(".", ",");
+  }
+
+  /** Цветной маркер слева по суточному % (как метки в Tiger). */
+  function quoteMarkClass(pcnt) {
+    const p = Number(pcnt) || 0;
+    if (p > 0.002) return "q-up";
+    if (p < -0.002) return "q-down";
+    return "q-flat";
+  }
+
+  /** Данные одной строки котировок (bid/ask/объём/маркер) из тикера. */
+  function quoteRowData(sym, t) {
+    const bid = t && t.bid > 0 ? t.bid : (t && t.last_price) || 0;
+    const ask = t && t.ask > 0 ? t.ask : (t && t.last_price) || 0;
+    const vol = t && t.bid_size > 0 ? t.bid_size : 0;
+    const pcnt = t ? Number(t.price24h_pcnt || 0) : 0;
+    const pcntTxt = `${pcnt >= 0 ? "+" : ""}${(pcnt * 100).toFixed(2)}%`;
+    return {
+      bid,
+      ask,
+      vol,
+      pcnt,
+      title: t ? `${sym}  bid ${bid}  ask ${ask}  ${pcntTxt}` : sym,
+      bidTxt: fmtQuotePx(bid),
+      askTxt: fmtQuotePx(ask),
+      volTxt: fmtQuoteVol(vol),
+      markCls: quoteMarkClass(pcnt),
+    };
+  }
+
+  /**
+   * Обновить текст/классы в существующей строке — без замены узла,
+   * чтобы inline-правки из F12 (и наследование --q-font) не слетали.
+   */
+  function patchQuoteRow(el, sym, t, active) {
+    const d = quoteRowData(sym, t);
+    const mark = el.querySelector(".q-mark");
+    const bidEl = el.querySelector(".q-bid");
+    const volEl = el.querySelector(".q-vol");
+    const askEl = el.querySelector(".q-ask");
+    if (mark) mark.className = `q-mark ${d.markCls}`;
+    if (bidEl && bidEl.textContent !== d.bidTxt) bidEl.textContent = d.bidTxt;
+    if (volEl && volEl.textContent !== d.volTxt) volEl.textContent = d.volTxt;
+    if (askEl && askEl.textContent !== d.askTxt) askEl.textContent = d.askTxt;
+    el.title = d.title;
+    el.classList.toggle("active", !!active);
+    el.setAttribute("aria-selected", active ? "true" : "false");
+  }
+
+  /** Сортировка сайдбара: bid→bid_size, ask→ask_size (prefs platform_settings). */
+  function quoteSortValue(t, col) {
+    if (col === "bid") return Number(t && t.bid_size) || 0;
+    if (col === "ask") return Number(t && t.ask_size) || 0;
+    return 0;
+  }
+
+  function sortedSymbolList(list) {
+    const sort =
+      (typeof window.__impulseGetQuotesSort === "function" && window.__impulseGetQuotesSort()) ||
+      { column: "", direction: "desc" };
+    if (!sort.column) return list;
+    const mul = sort.direction === "asc" ? 1 : -1;
+    return list.slice().sort((a, b) => {
+      const ta = tickerBySym[String(a).toUpperCase()];
+      const tb = tickerBySym[String(b).toUpperCase()];
+      const d = quoteSortValue(ta, sort.column) - quoteSortValue(tb, sort.column);
+      if (d !== 0) return d * mul;
+      return String(a).localeCompare(String(b));
+    });
+  }
+
+  function paintQuotesSortHeaders() {
+    if (typeof window.__impulseApplyQuotesSort === "function") {
+      const s =
+        (typeof window.__impulseGetQuotesSort === "function" && window.__impulseGetQuotesSort()) ||
+        {};
+      window.__impulseApplyQuotesSort(s.column || "", s.direction || "desc");
+    }
+  }
+
+  function onQuotesSortClick(col) {
+    const cur =
+      (typeof window.__impulseGetQuotesSort === "function" && window.__impulseGetQuotesSort()) ||
+      { column: "", direction: "desc" };
+    let nextCol = col;
+    let nextDir = "desc";
+    if (cur.column === col) {
+      if (cur.direction === "desc") nextDir = "asc";
+      else {
+        nextCol = "";
+        nextDir = "desc";
+      }
+    }
+    if (typeof window.__impulseApplyQuotesSort === "function") {
+      window.__impulseApplyQuotesSort(nextCol, nextDir);
+    }
+    if (typeof window.__impulsePersistQuotesPrefs === "function") {
+      window.__impulsePersistQuotesPrefs({
+        quotes_sort_column: nextCol,
+        quotes_sort_direction: nextDir,
+      }).catch(() => {});
+    }
+    const root = $("symbols");
+    if (root) {
+      root.dataset.listSig = "";
+      root.dataset.sig = "";
+    }
+    if (bot) renderSymbols(bot);
+  }
+
+  function wireQuotesSortHeaders() {
+    const cols = document.querySelector(".quotes-cols");
+    if (!cols || cols.dataset.sortWired) return;
+    cols.dataset.sortWired = "1";
+    cols.removeAttribute("aria-hidden");
+    const bid = cols.querySelector(".qh-bid");
+    const ask = cols.querySelector(".qh-ask");
+    if (bid) {
+      bid.title = "Сортировка по объёму спроса (bid_size)";
+      bid.addEventListener("click", () => onQuotesSortClick("bid"));
+    }
+    if (ask) {
+      ask.title = "Сортировка по объёму предложения (ask_size)";
+      ask.addEventListener("click", () => onQuotesSortClick("ask"));
+    }
+    paintQuotesSortHeaders();
+  }
+
+  /**
+   * Сайдбар котировок — как Tiger.com:
+   * маркер | Тикер | Спрос (bid) | Объём спроса | Предл. (ask).
+   * Полный innerHTML — только при смене состава списка; цены — patch на месте.
    */
   function renderSymbols(b) {
     const root = $("symbols");
@@ -377,51 +631,87 @@
     let list = b.scanned_symbols || [];
     if (q) list = list.filter((sym) => String(sym).toUpperCase().includes(q));
     if (!(b.scanned_symbols || []).length) {
-      root.innerHTML = '<p class="muted">Нажмите «Обновить universe»</p>';
-      return;
-    }
-    if (!list.length) {
-      root.innerHTML = '<p class="muted">Нет пар по фильтру</p>';
+      root.innerHTML = '<p class="muted quotes-empty">Нажмите «Обновить universe»</p>';
+      root.dataset.listSig = "";
       root.dataset.sig = "";
       return;
     }
-    // Не пересобирать 200 DOM-узлов, если цены не изменились (как throttle DOM-оверлеев на platform).
+    if (!list.length) {
+      root.innerHTML = '<p class="muted quotes-empty">Нет пар по фильтру</p>';
+      root.dataset.listSig = "";
+      root.dataset.sig = "";
+      return;
+    }
+    list = sortedSymbolList(list);
     const curSym = uiSelected || (b && b.selected_symbol) || "";
-    const sig = curSym + "|" + list.map((sym) => {
-      const t = tickerBySym[String(sym).toUpperCase()];
-      return t ? `${sym}:${t.last_price}:${t.price24h_pcnt}` : sym;
-    }).join(",");
+    const sort =
+      (typeof window.__impulseGetQuotesSort === "function" && window.__impulseGetQuotesSort()) ||
+      {};
+    const sig =
+      (sort.column || "") +
+      "|" +
+      (sort.direction || "") +
+      "|" +
+      curSym +
+      "|" +
+      list
+        .map((sym) => {
+          const t = tickerBySym[String(sym).toUpperCase()];
+          return t
+            ? `${sym}:${t.bid}:${t.ask}:${t.bid_size}:${t.ask_size}:${t.price24h_pcnt}`
+            : sym;
+        })
+        .join(",");
     if (root.dataset.sig === sig) return;
+
+    const listSig =
+      (sort.column || "") + "|" + (sort.direction || "") + "|" + list.join("\0");
+    const rows = root.querySelectorAll(".quotes-row");
+    // Тот же порядок тикеров → только патч ячеек (узлы живые).
+    const canPatch =
+      root.dataset.listSig === listSig &&
+      rows.length === list.length &&
+      Array.prototype.every.call(rows, (el, i) => el.dataset.sym === list[i]);
+
+    if (canPatch) {
+      list.forEach((sym, i) => {
+        const t = tickerBySym[String(sym).toUpperCase()];
+        patchQuoteRow(rows[i], sym, t, sym === curSym);
+      });
+      root.dataset.sig = sig;
+      return;
+    }
+
+    // Состав списка изменился (фильтр / universe / сортировка) — полная сборка.
+    root.dataset.listSig = listSig;
     root.dataset.sig = sig;
     root.innerHTML = list
       .map((sym) => {
-        const cur = uiSelected || (b && b.selected_symbol);
-        const active = sym === cur ? "active" : "";
+        const active = sym === curSym;
         const t = tickerBySym[String(sym).toUpperCase()];
-        let meta = "";
-        if (t) {
-          // Оборот в миллионах USDT; % за сутки всегда (0 → +0.00%)
-          const turn = ((t.turnover24h || 0) / 1e6).toFixed(1);
-          const price = t.last_price != null ? t.last_price : "—";
-          const pcnt = Number(t.price24h_pcnt || 0) * 100;
-          const pcntCls = pcnt >= 0 ? "pcnt-up" : "pcnt-down";
-          const pcntTxt = `${pcnt >= 0 ? "+" : ""}${pcnt.toFixed(2)}%`;
-          meta = `<span class="sym-meta">(${turn}M, ${price}, <span class="${pcntCls}">${pcntTxt}</span>)</span>`;
-        }
-        return `<div class="sym ${active}" data-sym="${sym}" title="${sym}"><span class="sym-name">${sym}</span>${meta}</div>`;
+        const d = quoteRowData(sym, t);
+        return `<div class="sym quotes-row ${active ? "active" : ""}" data-sym="${sym}" title="${d.title}" role="option" aria-selected="${active ? "true" : "false"}">
+          <span class="q-mark ${d.markCls}" aria-hidden="true"></span>
+          <span class="q-sym">${sym}</span>
+          <span class="q-bid">${d.bidTxt}</span>
+          <span class="q-vol">${d.volTxt}</span>
+          <span class="q-ask">${d.askTxt}</span>
+        </div>`;
       })
       .join("");
     root.querySelectorAll(".sym").forEach((el) => {
       el.onclick = () => selectSymbol(el.dataset.sym);
     });
-      if (window.ImpulseChartHistory) {
-        window.ImpulseChartHistory.bindHoverPrefetch(root, ".sym", chartInterval);
-        // Прогрев всего списка — только после первого кадра. Иначе 200 запросов
-        // встают в очередь перед свечами той пары, которую открыли.
-        if (window.__chartPainted && window.ImpulseChartHistory.warmList) {
-          window.ImpulseChartHistory.warmList(list, chartInterval());
-        }
+    paintQuotesSortHeaders();
+    if (window.ImpulseChartHistory) {
+      window.ImpulseChartHistory.bindHoverPrefetch(root, ".sym", chartInterval);
+      // Прогрев списка — только после первого кадра (не блокировать свечи выбранной пары).
+      if (window.__chartPainted && window.ImpulseChartHistory.warmList) {
+        window.ImpulseChartHistory.warmList(list, chartInterval(), {
+          focus: uiSelected || (bot && bot.selected_symbol) || "",
+        });
       }
+    }
   }
 
   /** Секунды бара ТЕКУЩЕГО ТФ графика (селектор), не сигнального ТФ бота. */
@@ -515,19 +805,61 @@
     const meta = $("positions-meta");
     if (!root) return;
     try {
+      // Берём недавние сделки + отдельно гарантируем, что все open попали в список
+      // (раньше ?limit=40 без status=open терял старые позиции → «open N» занижался).
       const data = await api(`/api/bots/${botId}/trades?limit=40`);
-      const trades = data.trades || [];
+      let trades = data.trades || [];
+      try {
+        const opens = await api(`/api/bots/${botId}/trades?status=open&limit=500`);
+        const openRows = opens.trades || [];
+        if (openRows.length) {
+          const byId = new Map(trades.map((t) => [String(t.id), t]));
+          for (const t of openRows) byId.set(String(t.id), t);
+          trades = [...byId.values()].sort(
+            (a, b) => Number(b.entry_ts || 0) - Number(a.entry_ts || 0)
+          );
+          // Счётчик всегда из полного COUNT/open API, не из урезанного хвоста
+          if (opens.open_count != null) data.open_count = opens.open_count;
+          if (opens.paper_balance) data.paper_balance = opens.paper_balance;
+          if (opens.daily_pnl != null) data.daily_pnl = opens.daily_pnl;
+        } else if (opens.open_count != null) {
+          data.open_count = opens.open_count;
+        }
+      } catch (_) {
+        /* оставляем data.trades как есть */
+      }
+      // ?trade= на закрытой сделке: limit=40 мог её не вернуть — добираем явно.
+      if (focusedTradeId && !trades.some((t) => String(t.id) === String(focusedTradeId))) {
+        try {
+          const more = await api(`/api/bots/${botId}/trades?limit=500`);
+          const row = (more.trades || []).find((t) => String(t.id) === String(focusedTradeId));
+          if (row) trades = [row, ...trades.filter((t) => String(t.id) !== String(row.id))];
+        } catch (_) {
+          /* ignore */
+        }
+      }
       lastTrades = trades;
-      // Свечи могли отрисоваться раньше списка сделок — тогда чужой focus
-      // ещё не на что было заменить, и вход остался за правым краем хвоста.
+      // Свечи часто раньше списка сделок: первый кадр сидит на ?focus=entry_bar_time
+      // (или пустой lastTrades), а зона overlay уже на entry_ts→1m. После прихода
+      // сделок перетягиваем viewport/URL на тот же якорь, что рисует overlay.
       const title = ($("chart-title") && $("chart-title").textContent) || "";
       const want = title.toUpperCase();
       const trade =
+        (focusedTradeId &&
+          trades.find((t) => String(t.id) === String(focusedTradeId))) ||
         trades.find((t) => String(t.symbol || "").toUpperCase() === want && t.status === "open") ||
         trades.find((t) => String(t.symbol || "").toUpperCase() === want);
-      const entry = trade ? snapBarTime(trade.entry_bar_time || trade.entry_ts) : null;
-      if (entry && candleTimes.length && !candleTimes.includes(entry) && alignChartToTrades) {
-        alignChartToTrades();
+      const entry = trade ? snapBarTime(tradeZoneAnchorTs(trade)) : null;
+      if (entry != null) {
+        const focusStale = chartFocusTs == null || Number(chartFocusTs) !== Number(entry);
+        if (focusStale || (candleTimes.length && !candleTimes.includes(entry))) {
+          chartFocusTs = entry;
+          writeChartDeepLink(trade.symbol || want, entry, focusedTradeId);
+          if (alignChartToTrades) alignChartToTrades();
+          else syncTradeOverlay();
+        } else {
+          syncTradeOverlay();
+        }
       } else {
         syncTradeOverlay();
       }
@@ -554,7 +886,7 @@
             t.status === "open"
               ? `<button type="button" class="btn secondary btn-close-trade" data-trade-id="${t.id}">Закрыть</button>`
               : "";
-          return `<div class="signal ${t.side}" data-sym="${esc(t.symbol)}" data-ts="${esc(t.entry_bar_time || t.entry_ts || "")}" data-trade="${esc(t.id)}">
+          return `<div class="signal ${t.side}" data-sym="${esc(t.symbol)}" data-ts="${esc(tradeZoneAnchorTs(t) || "")}" data-trade="${esc(t.id)}">
             <div class="row between" style="gap:8px;align-items:flex-start">
               <div>
                 <div>${sigSymBtn(t.symbol)} · ${esc(t.side).toUpperCase()} · ${esc(t.status)}${pnl}</div>
@@ -793,20 +1125,29 @@
       const t = snapBarTime(ts);
       return t != null && t >= candles[0].time && t <= candles[candles.length - 1].time;
     };
-    if (requested && has(requested)) return snapBarTime(requested);
-    if (requested == null) return null;
     const want = String(symbol || "").toUpperCase();
     const rows = (lastTrades || []).filter((t) => String(t.symbol || "").toUpperCase() === want);
-    const trade = rows.find((t) => t.status === "open") || rows[0];
-    const entry = trade ? Number(trade.entry_bar_time || trade.entry_ts) : NaN;
-    if (has(entry)) return snapBarTime(entry);
+    const trade =
+      (focusedTradeId && rows.find((t) => String(t.id) === String(focusedTradeId))) ||
+      rows.find((t) => t.status === "open") ||
+      rows[0];
+    // ?trade= из карточки: окно и зона на entry_ts→1m, даже если ?focus= ещё старый entry_bar_time.
+    if (focusedTradeId && trade) {
+      const entry = tradeZoneAnchorTs(trade);
+      if (entry != null && has(entry)) return snapBarTime(entry);
+    }
+    if (requested && has(requested)) return snapBarTime(requested);
+    if (requested == null) return null;
+    const entry = trade ? tradeZoneAnchorTs(trade) : null;
+    if (entry != null && has(entry)) return snapBarTime(entry);
     return null;
   }
 
   /**
-   * Показать свечу сделки.
-   * Только logical range по индексам баров, которые реально лежат в серии.
-   * setVisibleRange по unix вне серии LWC рисует как две свечи на всю ширину.
+   * Показать свечу сделки в видимом окне.
+   * Раньше для не-live только надеялись на viewWindow + full-slice range — при
+   * якоре entry_ts→1m маркер часто оказывался у правого края / за rightOffset.
+   * Deep-link (?trade=) и явный focus: центрируем logical range на баре входа.
    */
   function revealAroundTime(focusTs, markers) {
     if (!chart || !candleTimes.length) return;
@@ -821,9 +1162,18 @@
     // (focus от другой пары) растягивал 1–2 свечи на всю ширину.
     if (idx < 0) return;
     const onLiveBar = last != null && center != null && Math.abs(center - last) <= sec;
-    if (!onLiveBar) return; // историческое окно уже нарезал viewWindow
     try {
-      chart.timeScale().scrollToRealTime();
+      // Без выбранной сделки на live-баре — как раньше, к правому краю.
+      if (onLiveBar && !focusedTradeId) {
+        chart.timeScale().scrollToRealTime();
+        return;
+      }
+      // Сделка из карточки / focus: бар входа roughly в центре кадра.
+      const n = candleTimes.length;
+      const vis = Math.min(n, 100);
+      const from = Math.max(-6, idx - Math.floor(vis * 0.55));
+      const to = from + vis;
+      chart.timeScale().setVisibleLogicalRange({ from, to });
     } catch (_) {
       /* шкала ещё не готова после setData */
     }
@@ -861,13 +1211,18 @@
   }
 
   function fmtOhlcTime(ts) {
+    // Та же зона, что подписи оси (Europe/Kyiv), а не локаль браузера.
+    const clock = window.ImpulseChartTime;
+    if (clock) return clock.formatOhlc(ts);
     if (!ts) return "—";
     const d = new Date(ts * 1000);
     return d.toLocaleString("ru-RU", {
+      timeZone: "Europe/Kyiv",
       day: "2-digit",
       month: "2-digit",
       hour: "2-digit",
       minute: "2-digit",
+      hour12: false,
     });
   }
 
@@ -1059,8 +1414,13 @@
     let max = res && res.priceRange ? Number(res.priceRange.maxValue) : NaN;
     const title = $("chart-title") && $("chart-title").textContent;
     const want = String(title || "").toUpperCase();
-    (lastTrades || []).forEach((t) => {
-      if (String(t.symbol || "").toUpperCase() !== want) return;
+    // Deep-link: только focused-сделка — чужие open на паре не раздувают шкалу.
+    const scaleTrades = (lastTrades || []).filter((t) => {
+      if (String(t.symbol || "").toUpperCase() !== want) return false;
+      if (focusedTradeId) return String(t.id) === String(focusedTradeId);
+      return true;
+    });
+    scaleTrades.forEach((t) => {
       // entry / SL / TP / BE (комиссии) — чтобы линия безубытка не обрезалась шкалой
       const levels =
         window.ImpulseTradeOverlay && window.ImpulseTradeOverlay.levelPrices
@@ -1125,6 +1485,13 @@
         scaleMargins: { top: 0.08, bottom: 0.22 },
         entireTextOnly: false,
       },
+      // Кроссхейр шкалы: Киев, как entry_time в истории. Свечи остаются в unix UTC.
+      localization: {
+        locale: "ru-RU",
+        timeFormatter: window.ImpulseChartTime
+          ? window.ImpulseChartTime.timeFormatter
+          : undefined,
+      },
       timeScale: {
         borderColor: "#2b3139",
         timeVisible: true,
@@ -1132,6 +1499,9 @@
         rightOffset: 8,
         barSpacing: 8,
         minBarSpacing: 3,
+        tickMarkFormatter: window.ImpulseChartTime
+          ? window.ImpulseChartTime.tickMarkFormatter
+          : undefined,
       },
       handleScroll: {
         mouseWheel: true,
@@ -1237,14 +1607,18 @@
     if (focusTs === null) chartFocusTs = null;
     else if (focusTs != null) chartFocusTs = focusTs;
     $("chart-title").textContent = symbol;
-    if (liveBook) liveBook.subscribe(symbol);
+    // Стакан: create+subscribe только если включён в /settings.
+    const book = ensureLiveBook();
+    if (book) book.subscribe(symbol);
+    else if (liveBook) liveBook.unsubscribe();
 
     const H = window.ImpulseChartHistory;
     const gen = H.nextGen();
     const iv = chartInterval();
     let t0 = performance.now();
     const requested = chartFocusTs;
-    writeChartDeepLink(symbol, requested);
+    // Сохраняем ?trade= из карточки — иначе loadChart стирал бы id.
+    writeChartDeepLink(symbol, requested, focusedTradeId);
 
     // Формат цены не держит первый кадр: из кэша сразу, с Bybit — когда придёт.
     const PF = window.ImpulsePriceFormat;
@@ -1263,7 +1637,11 @@
             PF.apply(candleSeries, fmt);
             if (lastOhlc) paintTooltip(lastOhlc);
             if (liveBook && typeof liveBook.reprice === "function") liveBook.reprice();
-            if (window.ImpulseBookChartVolume && window.ImpulseBookChartVolume.publishViewport) {
+            if (
+              orderbookWanted() &&
+              window.ImpulseBookChartVolume &&
+              window.ImpulseBookChartVolume.publishViewport
+            ) {
               window.ImpulseBookChartVolume.publishViewport();
             }
           })
@@ -1278,7 +1656,7 @@
       if (focus) {
         chartFocusTs = focus;
         // URL больше не держит чужой timestamp — F5 откроет бар сделки, а не пустоту.
-        if (focus !== requested) writeChartDeepLink(symbol, focus);
+        if (focus !== requested) writeChartDeepLink(symbol, focus, focusedTradeId);
       }
       const w = H.viewWindow(pack, focus);
       const slice = pack.candles.slice(w.from, w.to);
@@ -1323,7 +1701,11 @@
       $("chart-meta").textContent = `${historyCount} bars · ${intervalLabel(iv)} · ${src} ${ms}ms · markers ${
         markers ? markers.length : 0
       }`;
-      if (window.ImpulseBookChartVolume && window.ImpulseBookChartVolume.publishViewport) {
+      if (
+        orderbookWanted() &&
+        window.ImpulseBookChartVolume &&
+        window.ImpulseBookChartVolume.publishViewport
+      ) {
         requestAnimationFrame(() => window.ImpulseBookChartVolume.publishViewport());
       }
       return true;
@@ -1345,7 +1727,14 @@
     const withContext = async (pack) => {
       if (!pack || !pack.candles || pack.candles.length < 2) return pack;
       let cur = pack;
-      const target = snapBarTime(requested);
+      // Левый контекст под якорь зоны (entry_ts→1m), не под устаревший ?focus=entry_bar_time.
+      let targetTs = requested;
+      if (focusedTradeId && lastTrades && lastTrades.length) {
+        const ft = lastTrades.find((t) => String(t.id) === String(focusedTradeId));
+        const za = tradeZoneAnchorTs(ft);
+        if (za != null) targetTs = za;
+      }
+      const target = snapBarTime(targetTs);
       // Клик по позиции: вход может быть левее быстрого хвоста (140 баров).
       // Иначе окно остаётся на «сейчас», а SL/TP рисуются точкой у левого края.
       let guard = 0;
@@ -1472,7 +1861,7 @@
     }
     window.__chartPainted = true;
     if (bot && window.ImpulseChartHistory && window.ImpulseChartHistory.warmList) {
-      window.ImpulseChartHistory.warmList(bot.scanned_symbols || [], iv);
+      window.ImpulseChartHistory.warmList(bot.scanned_symbols || [], iv, { focus: symbol });
     }
     if (bot && window.ImpulseChartHistory) {
       window.ImpulseChartHistory.prefetchNeighbors(symbol, bot.scanned_symbols || [], iv);
@@ -1501,7 +1890,7 @@
     // Клик по списку без времени сигнала не должен тащить ?focus= предыдущей пары.
     const hasFocus = focusTs != null && Number.isFinite(Number(focusTs)) && Number(focusTs) > 0;
     const focus = hasFocus ? Math.floor(Number(focusTs)) : null;
-    writeChartDeepLink(want, focus);
+    writeChartDeepLink(want, focus, focusedTradeId);
     loadChart(want, focus).catch((e) => alert(e.message));
     const H = window.ImpulseChartHistory;
     if (H && bot) H.prefetchNeighbors(want, bot.scanned_symbols || [], chartInterval());
@@ -1630,17 +2019,26 @@
     refreshPositions();
     setInterval(refreshPositions, 5000);
     setInterval(pollEvents, 1200);
+    // Котировки сайдбара: WS /api/market/tickers-live (серверный кэш), без REST-поллинга.
+    const lt = ensureLiveTickers();
+    if (lt) lt.start();
   }
 
   async function refreshBot() {
     const link = chartDeepLink();
+    // Deep-link с карточки: фиксируем сделку до loadChart / syncTradeOverlay.
+    if (link.trade) focusedTradeId = link.trade;
+    // Сделку с ?trade= подтягиваем сразу: focus/зона = entry_ts→1m, не stale ?focus=.
+    const focused = await hydrateFocusedTrade();
+    const focusFromTrade = focused ? tradeZoneAnchorTs(focused) : null;
+    const chartFocus = focusFromTrade || link.focus;
     // Символ уже в URL — свечи не ждут карточку бота и тикеры Bybit.
     if (link.symbol) {
       uiSelected = link.symbol;
-      loadChart(link.symbol, link.focus).catch((e) => alert(e.message));
+      loadChart(link.symbol, chartFocus).catch((e) => alert(e.message));
     }
     bot = await api(`/api/bots/${botId}`);
-    // Карточка сделки: ?symbol=&focus= имеют приоритет над selected_symbol бота.
+    // Карточка сделки: ?symbol=&trade=&focus= имеют приоритет над selected_symbol бота.
     if (link.symbol) {
       uiSelected = link.symbol;
       bot.selected_symbol = link.symbol;
@@ -1650,10 +2048,11 @@
     renderSignals(bot);
     renderSymbols(bot);
     if (!link.symbol && bot.selected_symbol) {
-      await loadChart(bot.selected_symbol, link.focus);
+      await loadChart(bot.selected_symbol, chartFocus);
     }
-    // Цены сайдбара после кадра. top=0 ходит на Bybit за все пары и не должен
-    // стоять впереди свечей.
+    // Цены сайдбара: один REST из RAM-кэша + WS; не блокируем свечи.
+    ensureLiveTickers();
+    if (liveTickers) liveTickers.start();
     refreshTickers().catch(() => {});
     refreshPositions().catch(() => {});
   }
@@ -1682,13 +2081,20 @@
     };
   }
 
-  // Фильтр + Обновить — как на главной (/)
+  // Фильтр + очистка поля; цены — отдельный таймер 1с (patch без full innerHTML)
   $("sym-filter").oninput = () => {
     if (bot) renderSymbols(bot);
   };
-  $("btn-refresh-tickers").onclick = () => {
-    refreshTickers().catch((e) => alert(e.message));
-  };
+  const btnClearFilter = $("btn-clear-sym-filter");
+  if (btnClearFilter) {
+    btnClearFilter.onclick = () => {
+      const inp = $("sym-filter");
+      if (!inp) return;
+      inp.value = "";
+      inp.focus();
+      if (bot) renderSymbols(bot);
+    };
+  }
 
   // Ручная покупка / продажа — панель hidden, пока не нажмут «Сделка» у индикаторов
   function bindManualTradeToggle() {
@@ -1774,9 +2180,19 @@
     };
   }
 
+  window.addEventListener("impulse-orderbook-prefs", (ev) => {
+    const show = !(ev && ev.detail && ev.detail.show === false);
+    forceOrderbookVisibility(show);
+    if (!show) return;
+    const book = ensureLiveBook();
+    const sym = uiSelected || (bot && bot.selected_symbol);
+    if (book && sym) book.subscribe(sym);
+  });
+
   window.addEventListener("beforeunload", () => {
     live.unsubscribe();
     if (liveBook) liveBook.unsubscribe();
+    if (liveTickers) liveTickers.stop();
     if (logTimer) clearInterval(logTimer);
   });
 
@@ -1801,6 +2217,16 @@
 
   // Мобильные вкладки до первой загрузки — чтобы layout не мигал стопкой
   wireMobileTabs();
+  wireQuotesSortHeaders();
+  window.addEventListener("impulse-quotes-prefs", () => {
+    paintQuotesSortHeaders();
+    const root = $("symbols");
+    if (root) {
+      root.dataset.listSig = "";
+      root.dataset.sig = "";
+    }
+    if (bot) renderSymbols(bot);
+  });
 
   refreshBot()
     .then(() => startLogPolling())

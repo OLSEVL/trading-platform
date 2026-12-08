@@ -39,6 +39,21 @@ def format_active_sec(sec: int) -> str:
     return f"{m // 60}ч назад"
 
 
+def chart_entry_bar_time(trade: Any) -> int:
+    """Бар, с которого рисуется вход на картинке карточки.
+
+    Совпадает с chart-trade-overlay.zoneEntryTime: wall-clock entry_ts,
+    обрезанный до открытой минуты. entry_bar_time — бар сигнала и часто
+    на 10–20 минут раньше реального открытия, из-за этого PNG и график бота
+    показывают разное «начало сделки». Цена линии остаётся entry_price.
+    Нет entry_ts — откат на бар сигнала, чтобы старые строки не остались без маркера.
+    """
+    ets = int(getattr(trade, "entry_ts", 0) or 0)
+    if ets > 0:
+        return (ets // 60) * 60
+    return int(getattr(trade, "entry_bar_time", 0) or 0)
+
+
 def format_entry_clock(ts: int | None) -> str | None:
     """Время активации ордера HH:MM (локаль сервера) — для бейджа на карточке."""
     if not ts:
@@ -241,7 +256,8 @@ def build_thumb_data_uri(
     """PNG thumb → data URI. Без Pillow вернёт None."""
     if not candles:
         return None
-    entry_t = int(trade.entry_bar_time or trade.entry_ts or 0)
+    # Тот же минутный бар, что зона на графике бота (entry_ts→1m), не бар сигнала.
+    entry_t = chart_entry_bar_time(trade)
     entry_px = float(trade.entry_price) if trade.entry_price else None
     # Линия BE на thumb — как на LWC overlay (#c084fc).
     be_px = (

@@ -5,7 +5,7 @@
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
   <title>Боты · Trading</title>
-  <link rel="stylesheet" href="/static/app.css?v=mobile1" />
+  <link rel="stylesheet" href="/static/app.css?v=hide-book3" />
 </head>
 <body>
   <header class="top">
@@ -30,7 +30,7 @@
       <div id="bots" class="bots-list"></div>
     </section>
   </main>
-  <script src="/static/nav.js?v=nav7"></script>
+  <script src="/static/nav.js?v=nav12"></script>
   <script>
     function escapeHtml(s) {
       return String(s).replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
@@ -41,6 +41,29 @@
     }
     function statusLabel(st) {
       return ({ running: "Работает", stopped: "Остановлен", error: "Ошибка" }[st] || st);
+    }
+    /** Подпись открытых сделок: N или N/max; у stopped — «открытых», не «в работе». */
+    function openPillHtml(b) {
+      const openN = Number(b.open_count) || 0;
+      const maxN = Number(b.max_open_trades) || 0;
+      const st = String(b.status || "stopped");
+      const qty = maxN > 0 ? `${openN}/${maxN}` : String(openN);
+      const active = st === "running";
+      // «открытых» только если бот стоит, но позиции в БД ещё висят
+      const stuck = openN > 0 && !active;
+      const label = stuck ? `${qty} открытых` : `${qty} в работе`;
+      const title = stuck
+        ? `Бот остановлен, но в БД осталось ${openN} open (SL/TP не сопровождаются до Запуска)`
+        : (maxN > 0
+            ? `Открытых сделок ${openN} из лимита ${maxN}`
+            : `Открытых сделок: ${openN}`);
+      const cls = [
+        "pill",
+        "open-pill",
+        openN > 0 ? "open-pill-on" : "",
+        stuck ? "open-pill-stuck" : "",
+      ].filter(Boolean).join(" ");
+      return `<span class="${cls}" data-open-count="${openN}" title="${escapeHtml(title)}">${escapeHtml(label)}</span>`;
     }
     function runControlsHtml(b) {
       const st = String(b.status || "stopped");
@@ -53,8 +76,29 @@
           <button type="button" class="btn bot-run-stop" data-act="stop" ${stopDis}>Стоп</button>
         </div>`;
     }
+    function wireRunButtons(root) {
+      root.querySelectorAll('.bot-run [data-act]').forEach((btn) => {
+        btn.onclick = async (e) => {
+          e.preventDefault();
+          e.stopPropagation();
+          const box = btn.closest('.bot-run');
+          const id = box && box.getAttribute('data-bot-id');
+          const act = btn.getAttribute('data-act');
+          if (!id || !act) return;
+          btn.disabled = true;
+          try {
+            const res = await fetch(`/api/bots/${id}/${act}`, { method: 'POST' });
+            if (!res.ok) throw new Error(await res.text());
+            await loadBots();
+          } catch (err) {
+            alert(err.message || String(err));
+            btn.disabled = false;
+          }
+        };
+      });
+    }
     async function loadBots() {
-      const data = await (await fetch('/api/bots/overview?hours=24')).json();
+      const data = await (await fetch('/api/bots/overview?hours=24', { cache: 'no-store' })).json();
       const bots = data.bots || [];
       const root = document.getElementById('bots');
       root.innerHTML = bots.map(b => {
@@ -63,8 +107,6 @@
           const wr = b.winrate != null ? Number(b.winrate).toFixed(1) + '%' : '—';
           wrHtml = `<span class="pill wr-pill" title="Live winrate за 24ч">WR ${wr} <span class="wr-w">${b.wins}</span>/<span class="wr-l">${b.losses}</span></span>`;
         }
-        const openN = Number(b.open_count) || 0;
-        const openHtml = `<span class="pill open-pill${openN > 0 ? ' open-pill-on' : ''}" title="Сделки в работе">${openN} в работе</span>`;
         // Эмулируемый баланс = старт + Σ closed PnL (без live MTM открытых)
         const equity = Number(b.equity_usdt);
         const eqPct = Number(b.equity_pct);
@@ -86,7 +128,7 @@
             <div class="bot-meta">
               <span class="pill mode-pill mode-${escapeHtml(mode)}">${escapeHtml(modeLabel(mode))}</span>
               ${balHtml}
-              ${openHtml}
+              ${openPillHtml(b)}
               <span class="muted">${b.pairs_count || 0} пар</span>
               <span class="muted">${escapeHtml(b.strategy || '')}</span>
               ${wrHtml}
@@ -104,25 +146,7 @@
         </div>`;
       }).join('') || '<p class="muted">Пока нет ботов — нажмите «Создать».</p>';
 
-      root.querySelectorAll('.bot-run [data-act]').forEach((btn) => {
-        btn.onclick = async (e) => {
-          e.preventDefault();
-          e.stopPropagation();
-          const box = btn.closest('.bot-run');
-          const id = box && box.getAttribute('data-bot-id');
-          const act = btn.getAttribute('data-act');
-          if (!id || !act) return;
-          btn.disabled = true;
-          try {
-            const res = await fetch(`/api/bots/${id}/${act}`, { method: 'POST' });
-            if (!res.ok) throw new Error(await res.text());
-            await loadBots();
-          } catch (err) {
-            alert(err.message || String(err));
-            btn.disabled = false;
-          }
-        };
-      });
+      wireRunButtons(root);
     }
     document.getElementById('btn-create').onclick = async () => {
       const bot = await (await fetch('/api/bots', {
@@ -133,6 +157,11 @@
       location.href = `/bots/${bot.id}`;
     };
     loadBots();
+    // Пока страница открыта — подтягиваем open_count (сделки открываются/закрываются часто)
+    setInterval(() => {
+      if (document.hidden) return;
+      loadBots().catch(() => {});
+    }, 5000);
   </script>
 </body>
 </html>

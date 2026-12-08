@@ -16,7 +16,10 @@ from impulse_platform.llm_analyst import tg_state as state
 from impulse_platform.llm_analyst.tg_instruments import (
     build_instrument_keyboard,
     keyboard_items,
+    kind_selector_rows,
+    menu_caption,
     parse_instrument_callback,
+    parse_kind_callback,
     resolve_symbol,
     skip_user_question,
 )
@@ -135,6 +138,14 @@ class TelegramAnalystHandler:
             answer_callback(token, callback_id)
             return
 
+        # Вид списка: товары / форекс / оба / топ+новые. Тот же хендлер, что рисует меню.
+        kind = parse_kind_callback(data)
+        if kind is not None:
+            state.put(bot.id, chat_id, {"step": state.STEP_MENU, "menu_kind": kind})
+            self._send_instrument_menu(bot, token, chat_id)
+            answer_callback(token, callback_id)
+            return
+
         if data == "cmd:skip":
             cur = state.get(bot.id, chat_id)
             if cur["step"] == state.STEP_AWAIT_QUESTION and cur.get("instrument"):
@@ -236,8 +247,10 @@ class TelegramAnalystHandler:
         self._send_instrument_menu(bot, token, chat_id)
 
     def _send_instrument_menu(self, bot: BotRecord, token: str, chat_id: str) -> None:
+        # bybit — тот же BybitMarketData, что создаёт api.app на app.state.
         bybit = getattr(self._state, "bybit", None)
-        menu = keyboard_items(bot, bybit=bybit)
+        kind = state.get(bot.id, chat_id).get("menu_kind") or "all"
+        menu = keyboard_items(bot, bybit=bybit, kind=str(kind))
         if int(menu.get("total") or 0) == 0:
             send_message(
                 token,
@@ -247,12 +260,13 @@ class TelegramAnalystHandler:
                 reply_markup=kb.main_markup(),
             )
             return
-        keyboard = build_instrument_keyboard(menu)
+        keyboard = kind_selector_rows(str(menu.get("kind") or kind))
+        keyboard.extend(build_instrument_keyboard(menu))
         keyboard.append(kb.inline_instrument_footer_row())
         result = send_message(
             token,
             chat_id,
-            f"📋 <b>Выберите инструмент</b> (всего {menu['total']})\n"
+            f"{menu_caption(str(menu.get('kind') or kind), int(menu['total']))}\n"
             f"{kb.menu_hint()} — обновить список",
             reply_markup={"inline_keyboard": keyboard},
         )

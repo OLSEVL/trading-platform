@@ -94,6 +94,9 @@ class BotScanState:
     open_symbols: set[str] = field(default_factory=set)
     # Счётчик «пусто» в круге — не логируем каждую пару (lock + spam).
     empty_log_n: int = 0
+    # Поколение круга: mid-settle loop выходит, если generation сменилось.
+    settle_gen: int = 0
+    _settle_bg_alive: bool = False
 
 
 class BotScannerManager:
@@ -576,7 +579,8 @@ class BotScannerManager:
                         if bot:
                             bot.status = "error"
                             bot.last_error = str(exc)
-                            self.repo.save(bot)
+                            # Не save() целиком — иначе можно затереть свежий risk из UI
+                            self.repo.save_runtime(bot)
                         break
                 if not symbols:
                     self.log(bot_id, "Universe пуст — обновляю список пар…", "warn")
@@ -588,7 +592,7 @@ class BotScannerManager:
                         if bot:
                             bot.status = "error"
                             bot.last_error = str(exc)
-                            self.repo.save(bot)
+                            self.repo.save_runtime(bot)
                         break
 
                 # WS hub: union всех ботов, без reconnect на каждый круг если список тот же
@@ -649,9 +653,10 @@ class BotScannerManager:
 
                 # Open-символы первыми; settle — в фоне, не держит старт круга
                 # (при 100+ open settle был 40–90с и «круг» казался 7 минут).
+                # Тот же потолок, что cards/fast-settle — иначе «хвост» open не приоритезируется.
                 open_syms = {
                     t.symbol.upper()
-                    for t in self.repo.list_trades(bot_id, status="open", limit=200)
+                    for t in self.repo.list_trades(bot_id, status="open", limit=2000)
                 }
                 with st.lock:
                     st.open_symbols = set(open_syms)
@@ -661,8 +666,11 @@ class BotScannerManager:
                         s for s in symbols if s.upper() not in open_syms
                     ]
 
-                last_settle_at = time.perf_counter()
-                if not getattr(st, "_settle_bg_alive", False):
+                # Стартовый settle + mid-round (раз в _SETTLE_DURING_ROUND_SEC),
+                # иначе wick/BE ждут конца круга all_linear (минуты).
+                st.settle_gen += 1
+                settle_gen = st.settle_gen
+                if not st._settle_bg_alive:
                     bot_live = bot
 
                     def _start_settle() -> None:
@@ -679,6 +687,29 @@ class BotScannerManager:
                         name=f"settle0-{bot_id[:8]}",
                         daemon=True,
                     ).start()
+
+                def _mid_settle_loop(oid: str = bot_id, gen: int = settle_gen) -> None:
+                    """Пока тот же settle_gen — quiet wick/mark settle каждые N сек."""
+                    while not st.stop_event.is_set() and st.settle_gen == gen:
+                        time.sleep(_SETTLE_DURING_ROUND_SEC)
+                        if st.stop_event.is_set() or st.settle_gen != gen:
+                            break
+                        if st._settle_bg_alive:
+                            continue
+                        st._settle_bg_alive = True
+                        try:
+                            live = self.repo.get(oid) or bot
+                            self._settle_open_positions_fast(oid, live, quiet=True)
+                        except Exception as exc:  # noqa: BLE001
+                            self.log(oid, f"mid settle: {exc}", "warn")
+                        finally:
+                            st._settle_bg_alive = False
+
+                threading.Thread(
+                    target=_mid_settle_loop,
+                    name=f"settle-mid-{bot_id[:8]}",
+                    daemon=True,
+                ).start()
 
                 # Один снимок бота на круг: не SELECT * из MySQL на каждую пару.
                 t_round = time.perf_counter()
@@ -784,17 +815,22 @@ class BotScannerManager:
     def _settle_open_positions_fast(
         self, bot_id: str, bot, *, quiet: bool = False
     ) -> None:
-        """Приоритетный settle открытых: ticker→BE, затем OHLC из RAM.
+        """Приоритетный settle открытых: ticker→BE, затем короткий wick из RAM.
 
         Раньше каждый символ ходил в `_ensure_series` (REST) + blocking Bybit
-        amend/close → fast settle 300s+ на ~50 пар, `sl_moved=0`, цена успевала
-        уйти за BE и вернуться в исходный SL (на графике «должно было», в сделке нет).
+        amend/close → fast settle 300s+ на ~50 пар. Полный OHLC-replay на
+        70–150 open давал +60–90с и раздувал круг — убрали.
 
-        Сейчас: (1) все last из tickers, (2) сначала settle без баров по mark —
-        мгновенный SL→BE, (3) выходы по high/low только из RAM-cache, REST лишь
-        если в RAM пусто. quiet=True — не логировать пустые mid-round проходы.
+        Сейчас:
+          (1) все last из tickers;
+          (2) settle по mark — мгновенный SL→BE / выход если last за уровнем;
+          (3) wick-settle только по хвосту RAM (последние ~5 баров), без REST —
+              закрывает «пробил wick и отскочил», не тормозя mid-settle.
+
+        quiet=True — не логировать пустые mid-round проходы.
         """
-        opens = self.repo.list_trades(bot_id, status="open", limit=200)
+        # Все open (как карточки): раньше limit=200 обрезал settle у «хвоста».
+        opens = self.repo.list_trades(bot_id, status="open", limit=2000)
         if not opens:
             return
         symbols = sorted({t.symbol.upper() for t in opens})
@@ -806,6 +842,7 @@ class BotScannerManager:
         paper = PaperEngine(self.repo, None, log=self.log)
         closed_n = 0
         moved_n = 0
+        wick_n = 0
         t0 = time.perf_counter()
         mark_by_sym: dict[str, float] = {}
         sym_set = set(symbols)
@@ -823,7 +860,38 @@ class BotScannerManager:
             t.id: (float(t.sl) if t.sl is not None else None, bool(t.sl_be_moved))
             for t in opens
         }
-        # Фаза 1 — ticker/mark: вооружить BE у всех open за один проход.
+
+        def _note_closed(closed_batch, before: dict) -> None:
+            nonlocal closed_n, moved_n
+            for closed_t in closed_batch:
+                closed_n += 1
+                if closed_t.sl_be_moved and before.get(closed_t.id) and not before[closed_t.id][1]:
+                    moved_n += 1
+                self.log(
+                    bot_id,
+                    (
+                        f"CLOSE {closed_t.symbol} {closed_t.side.upper()} · {closed_t.exit_reason} · "
+                        f"pnl={closed_t.pnl_usdt}"
+                    ),
+                    "hit" if (closed_t.pnl_usdt or 0) >= 0 else "warn",
+                )
+                self.events.publish(bot_id, "trade_close", closed_t.model_dump())
+
+        def _note_sl_moves(sym: str, before: dict) -> None:
+            nonlocal moved_n
+            for t in self.repo.list_trades(bot_id, status="open", symbol=sym):
+                prev = before.get(t.id)
+                if prev and t.sl_be_moved and not prev[1]:
+                    moved_n += 1
+                elif (
+                    prev
+                    and t.sl is not None
+                    and prev[0] is not None
+                    and float(t.sl) != float(prev[0])
+                ):
+                    moved_n += 1
+
+        # Фаза 1 — ticker/mark: вооружить BE / закрыть если last уже за SL/TP.
         for sym in symbols:
             if self._state(bot_id).stop_event.is_set():
                 break
@@ -844,37 +912,62 @@ class BotScannerManager:
                     bars=None,
                 )
             )
-            for closed_t in closed_batch:
-                closed_n += 1
-                if closed_t.sl_be_moved and before.get(closed_t.id) and not before[closed_t.id][1]:
-                    moved_n += 1
-                self.log(
-                    bot_id,
-                    (
-                        f"CLOSE {closed_t.symbol} {closed_t.side.upper()} · {closed_t.exit_reason} · "
-                        f"pnl={closed_t.pnl_usdt}"
-                    ),
-                    "hit" if (closed_t.pnl_usdt or 0) >= 0 else "warn",
-                )
-                self.events.publish(bot_id, "trade_close", closed_t.model_dump())
-            for t in self.repo.list_trades(bot_id, status="open", symbol=sym):
-                prev = before.get(t.id)
-                if prev and t.sl_be_moved and not prev[1]:
-                    moved_n += 1
-                elif prev and t.sl is not None and prev[0] is not None and float(t.sl) != float(prev[0]):
-                    moved_n += 1
+            _note_closed(closed_batch, before)
+            _note_sl_moves(sym, before)
 
-        # OHLC-replay здесь НЕ делаем: при 70–150 open это +60–90с на каждый
-        # settle и снова раздувает круг. BE/выход по mark — выше; wick/TP по
-        # барам — в _commit_scan_result только для open-символов.
+        # Фаза 2 — wick из RAM-хвоста (без REST). Ловит пробой high/low с отскоком,
+        # который mark-фаза пропускает. Хвост короткий → mid-settle остаётся быстрым.
+        _WICK_TAIL = 5
+        still_open = self.repo.list_trades(bot_id, status="open", limit=2000)
+        still_syms = sorted({t.symbol.upper() for t in still_open})
+        before_wick = {
+            t.id: (float(t.sl) if t.sl is not None else None, bool(t.sl_be_moved))
+            for t in still_open
+        }
+        for sym in still_syms:
+            if self._state(bot_id).stop_event.is_set():
+                break
+            # Только RAM / агрегация M1→TF; cold → skip (полный OHLC догонит scan commit).
+            series, _src = self._series_hot(sym, str(tf), _WICK_TAIL)
+            if not series:
+                continue
+            bars = [self._bar_dict(c) for c in series[-_WICK_TAIL:]]
+            mark = float(mark_by_sym.get(sym) or 0)
+            if mark <= 0 and bars:
+                try:
+                    mark = float(bars[-1].get("close") or 0)
+                except (TypeError, ValueError):
+                    mark = 0.0
+            if mark <= 0:
+                continue
+            before = {
+                t.id: before_wick[t.id]
+                for t in still_open
+                if t.symbol.upper() == sym and t.id in before_wick
+            }
+            closed_batch = list(
+                paper.settle_open(
+                    bot_id,
+                    sym,
+                    mark,
+                    int(time.time()),
+                    risk=risk,
+                    bar_seconds=bar_sec,
+                    bars=bars,
+                )
+            )
+            if closed_batch:
+                wick_n += len(closed_batch)
+            _note_closed(closed_batch, before)
+            _note_sl_moves(sym, before)
 
         ms = int((time.perf_counter() - t0) * 1000)
-        if closed_n or moved_n or (symbols and not quiet):
+        if closed_n or moved_n or wick_n or (symbols and not quiet):
             self.log(
                 bot_id,
                 (
                     f"fast settle: {len(symbols)} симв. · closed={closed_n} · "
-                    f"sl_moved={moved_n} · {ms}ms"
+                    f"wick={wick_n} · sl_moved={moved_n} · {ms}ms"
                 ),
                 "hit" if (closed_n or moved_n) else "info",
             )
@@ -918,7 +1011,8 @@ class BotScannerManager:
         if not bot.selected_symbol and symbols:
             bot.selected_symbol = symbols[0]
         bot.last_error = None
-        self.repo.save(bot)
+        # Только runtime-поля: settings_json не трогаем (UI мог сохранить risk параллельно)
+        self.repo.save_runtime(bot)
         st = self._state(bot_id)
         with st.lock:
             st.bybit_linear_total = linear_total

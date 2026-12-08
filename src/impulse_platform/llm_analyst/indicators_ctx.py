@@ -4,7 +4,51 @@ from __future__ import annotations
 
 from typing import Any
 
-from impulse_platform.indicators import compute_indicators
+from impulse_platform.indicators import INDICATOR_CATALOG, compute_indicators
+
+# id → {title, summary} из UI-каталога (ленивый индекс на первый вызов)
+_CATALOG_BY_ID: dict[str, dict[str, str]] | None = None
+
+
+def _catalog_index() -> dict[str, dict[str, str]]:
+    """Индекс каталога: полный id и short_id → name/description для промпта."""
+    global _CATALOG_BY_ID
+    if _CATALOG_BY_ID is not None:
+        return _CATALOG_BY_ID
+    idx: dict[str, dict[str, str]] = {}
+    for meta in INDICATOR_CATALOG:
+        if not isinstance(meta, dict):
+            continue
+        cid = str(meta.get("id") or "").strip()
+        if not cid:
+            continue
+        entry = {
+            "name": str(meta.get("title") or "").strip(),
+            "description": str(meta.get("summary") or "").strip(),
+        }
+        idx[cid] = entry
+        # short_id / хвост после "tv:" — чтобы smc_flow и tv:smc_flow находили одно и то же
+        short = str(meta.get("short_id") or "").strip()
+        if short and short not in idx:
+            idx[short] = entry
+        if ":" in cid:
+            tail = cid.split(":", 1)[1]
+            if tail and tail not in idx:
+                idx[tail] = entry
+    _CATALOG_BY_ID = idx
+    return idx
+
+
+def _attach_catalog_labels(out: dict[str, Any], indicator_id: Any) -> None:
+    """Добавить name/description из каталога UI, не затирая уже заданные ключи."""
+    meta = _catalog_index().get(str(indicator_id or "").strip()) or {}
+    name = meta.get("name") or ""
+    desc = meta.get("description") or ""
+    # Не перетираем, если calc уже положил свои поля
+    if name and not out.get("name"):
+        out["name"] = name
+    if desc and not out.get("description"):
+        out["description"] = desc
 
 
 def build_indicator_summaries(
@@ -38,12 +82,17 @@ def build_indicator_summaries(
 
 
 def compact_indicator(payload: dict[str, Any]) -> dict[str, Any]:
-    """Урезать series/lines до хвоста и метаданных — экономия токенов."""
+    """Урезать series/lines до хвоста и метаданных — экономия токенов.
+
+    Дополнительно подмешивает name/description из INDICATOR_CATALOG
+    (title/summary UI), чтобы модель видела человекочитаемое имя в промпте.
+    """
     out: dict[str, Any] = {
         "id": payload.get("id"),
         "pane": payload.get("pane"),
         "source": payload.get("source"),
     }
+    _attach_catalog_labels(out, payload.get("id"))
     # SMC Flow: зоны + последние маркеры (без всех line points)
     if payload.get("id") == "smc_flow" or "zones" in payload or "markers" in payload:
         zones = payload.get("zones")

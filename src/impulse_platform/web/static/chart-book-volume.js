@@ -34,10 +34,14 @@
   let getLastPrice = null; // () => number — last close с dashboard/bot
   let payload = null;
   let enabled = true;
+  /** Глобальный /settings ui_show_orderbook: false гасит DOM на графике, не трогая чекбокс стакана. */
+  let globalGate = true;
   let hooked = false;
   let listening = false;
   let viewportBound = false;
   let viewportTimer = 0;
+  /** setInterval id — гасим при globalGate=false, чтобы не пульсировать зря. */
+  let viewportPulseId = 0;
   let lastViewportKey = "";
   /** Последний viewport (для Y, если priceToCoordinate → null, бывает на XAU) */
   let lastViewport = null;
@@ -130,7 +134,7 @@
   }
 
   function paintIntoFrame(ctx, w, h) {
-    if (!enabled || !payload || !payload.enabled) return;
+    if (!globalGate || !enabled || !payload || !payload.enabled) return;
     if (!series || !chart) return;
     const rawAsks = payload.asks || [];
     const rawBids = payload.bids || [];
@@ -248,8 +252,11 @@
   }
 
   function onBookEvent(ev) {
+    if (!globalGate) return;
     const d = ev && ev.detail;
     if (!d) return;
+    // Чекбокс «объёмы на графике» выкл — игнорируем кадры (кроме clear).
+    if (!loadEnabled() && d.enabled) return;
     // Пустой кадр той же пары не затирает последний хороший снимок (гонка seed/WS)
     if (
       d.enabled &&
@@ -362,6 +369,8 @@
   }
 
   function publishViewport(force) {
+    // Стакан выключен в /settings — нет liveBook → не шлём CustomEvent и не читаем DOM зря.
+    if (!globalGate) return;
     const vp = readViewport();
     if (!vp) return;
     const key =
@@ -384,11 +393,27 @@
   }
 
   function scheduleViewport() {
+    if (!globalGate) return;
     if (viewportTimer) return;
     viewportTimer = requestAnimationFrame(() => {
       viewportTimer = 0;
       publishViewport(false);
     });
+  }
+
+  function startViewportPulse() {
+    if (viewportPulseId || !globalGate) return;
+    // Периодический пульс: live-цена меняется без зума (нужен chart-sync стакана).
+    viewportPulseId = setInterval(() => {
+      if (!globalGate) return;
+      publishViewport(false);
+    }, 400);
+  }
+
+  function stopViewportPulse() {
+    if (!viewportPulseId) return;
+    clearInterval(viewportPulseId);
+    viewportPulseId = 0;
   }
 
   function ensureViewportBridge() {
@@ -406,8 +431,7 @@
         /* ignore */
       }
     }
-    // Периодический пульс: live-цена меняется без зума
-    setInterval(() => publishViewport(false), 400);
+    startViewportPulse();
     // Первый кадр после layout
     setTimeout(() => publishViewport(true), 80);
   }
@@ -442,12 +466,29 @@
     } catch (_) {
       /* ignore */
     }
+    // Выкл. оверлей — сбрасываем payload, чтобы не держать уровни в RAM и не красить.
+    if (!enabled) payload = null;
+    requestPaint();
+  }
+
+  /** Платформенный выключатель стакана (/settings) — без записи в localStorage чекбокса. */
+  function setGlobalGate(on) {
+    globalGate = !!on;
+    if (!globalGate) {
+      payload = null;
+      lastViewportKey = "";
+      stopViewportPulse();
+    } else {
+      startViewportPulse();
+      publishViewport(true);
+    }
     requestPaint();
   }
 
   global.ImpulseBookChartVolume = {
     bind: bind,
     setEnabled: setEnabled,
+    setGlobalGate: setGlobalGate,
     /** Принудительно отдать viewport стакану (после setData / смены пары) */
     publishViewport: () => publishViewport(true),
     /** Синхронный доступ к viewport (стакан не ждёт dedup't CustomEvent) */

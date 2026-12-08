@@ -5,7 +5,7 @@ from __future__ import annotations
 from typing import Any
 
 from impulse_platform.rdn_types import RdnKnifeSignal
-from impulse_platform.strategies.rdn.common import empty_result, find_walls
+from impulse_platform.strategies.rdn.common import empty_result, find_walls, live_bar
 
 
 def analyze_rdn_knife(
@@ -26,7 +26,8 @@ def analyze_rdn_knife(
         return empty_result()
     # Оценка хода по окну баров, если 24h % не передали
     first = float(closed[0]["close"])
-    last = closed[-1]
+    # Цена и время входа — с живой свечи, ход считаем до её close.
+    last = live_bar(closed, partial)
     price = float(last["close"])
     if first > 0 and move24h_pct is None:
         move24h_pct = (price - first) / first * 100.0

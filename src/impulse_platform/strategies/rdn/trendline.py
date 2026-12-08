@@ -5,7 +5,7 @@ from __future__ import annotations
 from typing import Any
 
 from impulse_platform.rdn_types import RdnTrendlineSignal
-from impulse_platform.strategies.rdn.common import empty_result
+from impulse_platform.strategies.rdn.common import empty_result, live_bar
 
 
 def _fit_line(points: list[tuple[float, float]]) -> tuple[float, float] | None:
@@ -50,7 +50,8 @@ def analyze_rdn_trendline(
             lows.append((t, lo))
         if hi >= float(chunk[i - 1]["high"]) and hi >= float(chunk[i + 1]["high"]):
             highs.append((t, hi))
-    last = closed[-1]
+    # Касание наклонки — по текущей незакрытой свече; свинг-точки остаются на closed.
+    last = live_bar(closed, partial)
     price = float(last["close"])
     ts = int(last["time"])
     # Восходящая: lows растут, цена отскакивает / пробой вверх

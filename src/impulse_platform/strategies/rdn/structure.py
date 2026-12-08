@@ -5,7 +5,7 @@ from __future__ import annotations
 from typing import Any
 
 from impulse_platform.rdn_types import RdnStructureSignal
-from impulse_platform.strategies.rdn.common import atr, empty_result
+from impulse_platform.strategies.rdn.common import atr, empty_result, live_bar
 
 
 def analyze_rdn_structure(
@@ -31,7 +31,8 @@ def analyze_rdn_structure(
         corr = closed[i + 1 : i + 1 + min_corr + 2]
         if len(corr) < min_corr + 1:
             continue
-        last = closed[-1]
+        # Слом проверяем на формирующейся свече, не на уже закрытой closed[-1].
+        last = live_bar(closed, partial)
         if bull:
             corr_high = max(float(b["high"]) for b in corr[:-1])
             # Слом хая коррекции вверх

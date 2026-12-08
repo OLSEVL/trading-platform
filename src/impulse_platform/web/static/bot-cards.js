@@ -25,8 +25,8 @@
   const SHOW_BE_KEY = "impulse_show_be";
   const POLL_MS = 2000;
   // Мини-графики (PNG data-URI) тяжёлые: на каждом poll меняют img.src → layout/scroll прыгает.
-  // Тянем thumbs реже; между ними — лёгкий JSON (?thumbs=0).
-  const THUMB_REFRESH_MS = 20000;
+  // Вариант A: thumbs раз в минуту (сервер тоже кэширует по minute-bucket); между — ?thumbs=0.
+  const THUMB_REFRESH_MS = 60000;
 
   let knownIds = new Set();
   let cardsById = new Map();
@@ -37,6 +37,32 @@
   let serverSkewMs = 0; // Date.now() - server_ts*1000 приближение
   let pollInFlight = false; // не копить параллельные /cards (API ~3–4с при thumbs)
   let lastThumbFetchAt = 0;
+
+  /**
+   * Короткий id сделки для лейбла «Вход (… )».
+   * Полные id вида a8722958-425 оставляем как есть; длинные UUID — первые 8 символов.
+   */
+  function shortTradeId(id) {
+    const s = String(id || "").trim();
+    if (!s) return "";
+    return s.length > 14 ? s.slice(0, 8) : s;
+  }
+
+  /** Подпись уровня входа с id: «Вход (a8722958-425)». */
+  function entryLabelWithId(card) {
+    const sid = shortTradeId(card && card.id);
+    return sid ? `Вход (${sid})` : "Вход";
+  }
+
+  /** История сделок с подсветкой этой карточки. */
+  function tradeHistoryUrl(card) {
+    const tid = String((card && card.id) || "").trim();
+    if (!tid) return "#";
+    const q = new URLSearchParams();
+    q.set("bot_id", botId);
+    q.set("trade_id", tid);
+    return `/bots/trades?${q}`;
+  }
 
   /** Читаем pref показа BE (шестерёнка на графике бота/главной). */
   function loadShowBe() {
@@ -164,9 +190,13 @@
             (card.pnl_pct || 0) >= 0 ? "up" : "down"
           }">${escapeHtml(card.pnl_pct_label || "—")}</span></span>
         </div>
-        <!-- Уровни: вход / BE / SL / TP (BE = Bybit-style fee×2, цвет #c084fc). -->
+        <!-- Уровни: вход (id) / BE / SL / TP (BE = Bybit-style fee×2, цвет #c084fc). -->
         <div class="trade-card-levels mono" aria-label="Уровни сделки">
-          <span class="lvl-entry">Вход <b class="card-entry">${escapeHtml(card.entry_price || "—")}</b>${
+          <span class="lvl-entry"><a class="card-entry-label" data-stop-card="1" title="Открыть в истории сделок" href="${escapeHtml(
+            tradeHistoryUrl(card)
+          )}">${escapeHtml(entryLabelWithId(card))}</a> <b class="card-entry">${escapeHtml(
+            card.entry_price || "—"
+          )}</b>${
             card.entry_time_label
               ? ` <time class="card-entry-time">${escapeHtml(card.entry_time_label)}</time>`
               : ""
@@ -212,6 +242,14 @@
     }
 
     // Уровни SL/TP + часы входа (где на мини-графике стартует заливка)
+    const entryLabelEl = el.querySelector(".card-entry-label");
+    if (entryLabelEl) {
+      entryLabelEl.textContent = entryLabelWithId(card);
+      if (entryLabelEl.tagName === "A") {
+        entryLabelEl.setAttribute("href", tradeHistoryUrl(card));
+        entryLabelEl.setAttribute("title", "Открыть в истории сделок");
+      }
+    }
     const entryEl = el.querySelector(".card-entry");
     if (entryEl) entryEl.textContent = card.entry_price || "—";
     let timeEl = el.querySelector(".card-entry-time");
@@ -337,6 +375,7 @@
 
     cards.forEach((c) => cardsById.set(c.id, c));
 
+    // Первый рендер: API уже отдаёт entry_ts DESC — новые сверху.
     if (!grid.querySelector("article.trade-card")) {
       grid.innerHTML = cards.map(renderCard).join("");
       bindCardClicks();
@@ -356,32 +395,32 @@
       }
     });
 
-    const fragment = document.createDocumentFragment();
-    let prepended = 0;
+    // Собираем узлы в порядке API (DESC): новые первые; appendChild двигает существующие.
+    const ordered = document.createDocumentFragment();
+    let added = 0;
     cards.forEach((card) => {
       let el = grid.querySelector(`article.trade-card[data-card-id="${CSS.escape(card.id)}"]`);
       if (el) {
         updateCardElement(el, card);
+        ordered.appendChild(el);
       } else {
         const wrap = document.createElement("div");
         wrap.innerHTML = renderCard(card);
         const article = wrap.firstElementChild;
         if (article) {
-          fragment.appendChild(article);
-          prepended += 1;
+          ordered.appendChild(article);
+          added += 1;
         }
       }
     });
-    if (fragment.childNodes.length) grid.prepend(fragment);
+    grid.appendChild(ordered);
     bindCardClicks();
     tickLive();
 
     grid.style.overflowAnchor = "";
-    // Восстанавливаем только при структурном изменении или всегда через якорь
-    // (дешёвая операция; защищает от сдвига высоты текста/уровней).
-    if (prepended > 0 || removed > 0) {
+    // Восстанавливаем скролл при структурном изменении (новая/закрытая сделка).
+    if (added > 0 || removed > 0) {
       restoreScrollAnchor(anchor);
-      // Второй кадр: после layout новых img/карточек.
       requestAnimationFrame(() => restoreScrollAnchor(anchor));
     } else {
       restoreScrollAnchor(anchor);
@@ -430,6 +469,17 @@
 
     $("card-modal-mode").textContent = card.mode || "—";
     $("card-modal-tf").textContent = card.timeframe || "—";
+    // dt: «Вход (trade.id)» — клик ведёт в историю этой сделки.
+    const entryDt = $("card-modal-entry-dt");
+    if (entryDt) {
+      entryDt.textContent = "";
+      const a = document.createElement("a");
+      a.href = tradeHistoryUrl(card);
+      a.textContent = entryLabelWithId(card);
+      a.title = "Открыть в истории сделок";
+      a.className = "card-entry-label";
+      entryDt.appendChild(a);
+    }
     $("card-modal-entry").textContent = card.entry_time_label
       ? `${card.entry_price || "—"} · ${card.entry_time_label}`
       : card.entry_price || "—";

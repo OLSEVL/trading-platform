@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import logging
+import math
 from typing import Any
 
 log = logging.getLogger(__name__)
@@ -15,6 +16,8 @@ _COL_ZONE = (61, 156, 240)
 _COL_ENTRY_LONG = (14, 203, 129)
 _COL_ENTRY_SHORT = (246, 70, 93)
 _COL_TITLE = (234, 236, 239)
+_COL_GRID = (40, 48, 58)
+_COL_AXIS = (154, 167, 181)
 
 
 def render_analyst_chart_png(
@@ -72,11 +75,13 @@ def render_analyst_chart_png(
     lo_p -= pad_price
     hi_p += pad_price
 
-    margin_l, margin_r, margin_t, margin_b = 72, 88, 48, 36
+    # Слева — шкала цены (как TelegramChartImageRenderer на platform), справа — labels уровней
+    margin_l, margin_r, margin_t, margin_b = 84, 88, 48, 36
     img = Image.new("RGBA", (width, height), (11, 14, 17, 255))
     draw = ImageDraw.Draw(img)
     font = _font(11)
     font_sm = _font(9)
+    font_axis = _font(10)
 
     usable_w = width - margin_l - margin_r
     usable_h = height - margin_t - margin_b
@@ -89,6 +94,20 @@ def render_analyst_chart_png(
 
     def y_at(price: float) -> int:
         return int(margin_t + (1.0 - (price - lo_p) / (hi_p - lo_p)) * usable_h)
+
+    # Шкала цены: горизонтальная сетка + подписи слева
+    _draw_price_axis(
+        draw,
+        lo_p=lo_p,
+        hi_p=hi_p,
+        y_at=y_at,
+        margin_l=margin_l,
+        margin_r=margin_r,
+        margin_t=margin_t,
+        width=width,
+        usable_h=usable_h,
+        font_axis=font_axis,
+    )
 
     # Зоны (полупрозрачные)
     for z in zones:
@@ -172,6 +191,118 @@ def render_analyst_chart_png(
     buf = BytesIO()
     out.save(buf, format="PNG", optimize=True)
     return buf.getvalue()
+
+
+def _draw_price_axis(
+    draw: Any,
+    *,
+    lo_p: float,
+    hi_p: float,
+    y_at: Any,
+    margin_l: int,
+    margin_r: int,
+    margin_t: int,
+    width: int,
+    usable_h: int,
+    font_axis: Any,
+    tick_count: int = 6,
+) -> None:
+    """Горизонтальная сетка + числовая шкала цены слева (как на старой platform)."""
+    ticks = _nice_price_ticks(lo_p, hi_p, tick_count)
+    x0 = margin_l
+    x1 = width - margin_r
+    # Рамка области графика
+    draw.rectangle(
+        (x0, margin_t, x1, margin_t + usable_h),
+        outline=(*_COL_GRID, 255),
+        width=1,
+    )
+    for price in ticks:
+        yy = y_at(price)
+        # Не рисуем за пределами plot (на всякий случай после nice-step)
+        if yy < margin_t - 1 or yy > margin_t + usable_h + 1:
+            continue
+        draw.line((x0, yy, x1, yy), fill=(*_COL_GRID, 255), width=1)
+        # Засечка на левой оси
+        draw.line((x0 - 5, yy, x0, yy), fill=(*_COL_AXIS, 255), width=1)
+        label = _format_price(price)
+        if font_axis:
+            # Правый край текста упирается в margin_l − 8
+            tw = _text_width(font_axis, label)
+            tx = max(2, margin_l - 8 - tw)
+            draw.text((tx, yy - 6), label, fill=(*_COL_AXIS, 255), font=font_axis)
+
+
+def _nice_price_ticks(lo: float, hi: float, count: int = 6) -> list[float]:
+    """«Красивые» деления шкалы (1/2/2.5/5 × 10^n) в диапазоне [lo, hi].
+
+    Цель ~count подписей; если вышло меньше 4 — дробим шаг, чтобы шкала не была редкой.
+    """
+    if hi <= lo:
+        return [lo]
+    count = max(2, min(10, int(count or 6)))
+    span = hi - lo
+    raw = span / (count - 1)
+    if raw <= 0:
+        return [lo, hi]
+
+    def _step_for(raw_step: float) -> float:
+        exp = math.floor(math.log10(raw_step))
+        mag = 10**exp
+        for mult in (1.0, 2.0, 2.5, 5.0, 10.0):
+            cand = mag * mult
+            if cand >= raw_step * 0.85:
+                return cand
+        return mag * 10.0
+
+    step = _step_for(raw)
+
+    def _collect(step_v: float) -> list[float]:
+        start = math.ceil(lo / step_v - 1e-12) * step_v
+        out: list[float] = []
+        p = start
+        for _ in range(48):
+            if p > hi + step_v * 1e-9:
+                break
+            if p >= lo - step_v * 1e-9:
+                out.append(p)
+            p += step_v
+        return out
+
+    ticks = _collect(step)
+    # Слишком редко (3 и меньше на высоком графике) — уменьшаем шаг
+    if len(ticks) < 4:
+        ticks = _collect(_step_for(raw * 0.5))
+    if not ticks:
+        # Fallback — равномерные точки как на старой platform
+        return [hi - (hi - lo) * (i / (count - 1)) for i in range(count)]
+    return ticks
+
+
+def _format_price(price: float) -> str:
+    """Формат оси: как TelegramChartImageRenderer::formatPrice."""
+    ap = abs(price)
+    if ap >= 1000:
+        return f"{price:.2f}"
+    if ap >= 10:
+        return f"{price:.4f}"
+    if ap >= 1:
+        return f"{price:.5f}"
+    # Мелкие альты — без хвоста нулей
+    s = f"{price:.8f}".rstrip("0").rstrip(".")
+    return s or "0"
+
+
+def _text_width(font: Any, text: str) -> int:
+    try:
+        if hasattr(font, "getbbox"):
+            b = font.getbbox(text)
+            return int(b[2] - b[0])
+        if hasattr(font, "getsize"):
+            return int(font.getsize(text)[0])
+    except Exception:  # noqa: BLE001
+        pass
+    return max(8, len(text) * 6)
 
 
 def _ohlc(c: Any) -> dict[str, Any]:

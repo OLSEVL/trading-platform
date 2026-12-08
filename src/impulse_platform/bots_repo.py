@@ -292,6 +292,39 @@ class BotsRepository:
             finally:
                 conn.close()
 
+    def save_runtime(self, record: BotRecord) -> None:
+        """Обновить status/universe/signals БЕЗ settings_json.
+
+        Скан и universe-refresh держат BotRecord в памяти; полный save() иначе
+        может затереть свежие настройки, сохранённые из UI/API параллельно.
+        """
+        with self._lock:
+            conn = self._connect()
+            try:
+                with conn.cursor() as cur:
+                    cur.execute(
+                        """
+                        UPDATE bots SET
+                            status=%s,
+                            selected_symbol=%s,
+                            last_error=%s,
+                            scanned_json=%s,
+                            signals_json=%s
+                        WHERE id=%s
+                        """,
+                        (
+                            record.status,
+                            record.selected_symbol,
+                            record.last_error,
+                            json.dumps(record.scanned_symbols),
+                            json.dumps([s.model_dump() for s in record.recent_signals[-100:]]),
+                            record.id,
+                        ),
+                    )
+                conn.commit()
+            finally:
+                conn.close()
+
     def get(self, bot_id: str) -> BotRecord | None:
         # Read-only без RLock — скан держит lock на save() большого scanned_json.
         conn = self._connect()
@@ -399,7 +432,12 @@ class BotsRepository:
                     else str(settings.trading_mode),
                     "strategy": getattr(settings, "strategy", None) or "impulse",
                     "pairs_count": int(row.get("pairs_count") or 0),
+                    # Реальный COUNT(*) open — не «последние N сделок»
                     "open_count": open_map.get(row["id"], 0),
+                    # Лимит риска для подписи «2/2 в работе» на /bots (0 = без лимита)
+                    "max_open_trades": int(
+                        getattr(settings.risk, "max_open_trades", 0) or 0
+                    ),
                     "wins": wins,
                     "losses": losses,
                     "winrate": round(100.0 * wins / tot, 1) if tot else None,
@@ -466,7 +504,8 @@ class BotsRepository:
                 conn.close()
 
         bot.recent_signals = (bot.recent_signals + [signal])[-100:]
-        self.save(bot)
+        # Только runtime: полный save() затирал бы settings_json (risk из UI/API).
+        self.save_runtime(bot)
         return True
 
     def list_signals(self, bot_id: str, *, limit: int = 200) -> list[BotSignal]:
@@ -625,6 +664,21 @@ class BotsRepository:
         finally:
             conn.close()
         return [self._row_to_trade(r) for r in rows]
+
+    def count_open_trades(self, bot_id: str) -> int:
+        """Сколько сделок status=open у бота (без LIMIT — для счётчиков UI/риска)."""
+        conn = self._connect()
+        try:
+            with conn.cursor() as cur:
+                cur.execute(
+                    "SELECT COUNT(*) AS c FROM trades "
+                    "WHERE bot_id = %s AND status = 'open'",
+                    (bot_id,),
+                )
+                row = cur.fetchone() or {}
+        finally:
+            conn.close()
+        return int(row.get("c") or 0)
 
     def daily_realized_pnl(self, bot_id: str) -> float:
         """Сумма pnl_usdt закрытых сделок за текущие UTC-сутки."""
@@ -1185,52 +1239,267 @@ class BotsRepository:
         *,
         limit: int = 50,
         instrument: str | None = None,
+        status: str | None = None,
+        compact: bool = True,
     ) -> list[dict[str, Any]]:
-        """История LLM-запросов бота (новые сверху)."""
+        """История LLM-запросов бота (новые сверху).
+
+        compact=True — для списка на UI: messages ужимаются в request_display,
+        чтобы 50 логов с полным OHLC не раздували JSON.
+        """
         limit = max(1, min(200, int(limit or 50)))
+        status_f = (status or "").strip().lower()
+        if status_f not in ("ok", "error"):
+            status_f = ""
+        inst = (instrument or "").strip().upper() or None
+        clauses = ["bot_id=%s"]
+        args: list[Any] = [bot_id]
+        if inst:
+            clauses.append("instrument=%s")
+            args.append(inst)
+        if status_f:
+            clauses.append("status=%s")
+            args.append(status_f)
+        where = " AND ".join(clauses)
+        args.append(limit)
         conn = self._connect()
         try:
             with conn.cursor() as cur:
-                if instrument:
-                    cur.execute(
-                        """
-                        SELECT * FROM bot_llm_logs
-                        WHERE bot_id=%s AND instrument=%s
-                        ORDER BY created_at DESC LIMIT %s
-                        """,
-                        (bot_id, str(instrument).upper(), limit),
-                    )
-                else:
-                    cur.execute(
-                        """
-                        SELECT * FROM bot_llm_logs
-                        WHERE bot_id=%s
-                        ORDER BY created_at DESC LIMIT %s
-                        """,
-                        (bot_id, limit),
-                    )
+                cur.execute(
+                    f"""
+                    SELECT * FROM bot_llm_logs
+                    WHERE {where}
+                    ORDER BY created_at DESC LIMIT %s
+                    """,
+                    tuple(args),
+                )
                 rows = cur.fetchall() or []
-            return [self._row_to_llm_log(r) for r in rows]
+            return [self._row_to_llm_log(r, compact=compact) for r in rows]
         finally:
             conn.close()
+
+    def get_llm_log(self, bot_id: str, log_id: str) -> dict[str, Any] | None:
+        """Один лог целиком (полный request/messages для details)."""
+        conn = self._connect()
+        try:
+            with conn.cursor() as cur:
+                cur.execute(
+                    """
+                    SELECT * FROM bot_llm_logs
+                    WHERE bot_id=%s AND id=%s
+                    LIMIT 1
+                    """,
+                    (bot_id, log_id),
+                )
+                row = cur.fetchone()
+            return self._row_to_llm_log(row, compact=False) if row else None
+        finally:
+            conn.close()
+
+    def llm_log_instruments(self, bot_id: str) -> list[str]:
+        """Уникальные инструменты в логах бота (для фильтра)."""
+        conn = self._connect()
+        try:
+            with conn.cursor() as cur:
+                cur.execute(
+                    """
+                    SELECT DISTINCT instrument FROM bot_llm_logs
+                    WHERE bot_id=%s AND instrument IS NOT NULL AND instrument <> ''
+                    ORDER BY instrument
+                    """,
+                    (bot_id,),
+                )
+                rows = cur.fetchall() or []
+            return [str(r["instrument"]) for r in rows if r.get("instrument")]
+        finally:
+            conn.close()
+
+    def llm_log_stats(self, bot_id: str) -> dict[str, Any]:
+        """Сводка как на старой platform: ok / error / avg latency (быстрый SQL).
+
+        Стоимость токенов — в billing каждой строки; Σ по странице считает UI,
+        чтобы не сканировать сотни usage_json на каждый refresh.
+        """
+        page = self.list_llm_logs_page(bot_id, limit=1)
+        return page["stats"]
+
+    def list_llm_logs_page(
+        self,
+        bot_id: str,
+        *,
+        limit: int = 50,
+        instrument: str | None = None,
+        status: str | None = None,
+    ) -> dict[str, Any]:
+        """Один коннект: строки + stats + instruments (быстрее 3× round-trip)."""
+        limit = max(1, min(200, int(limit or 50)))
+        status_f = (status or "").strip().lower()
+        if status_f not in ("ok", "error"):
+            status_f = ""
+        inst = (instrument or "").strip().upper() or None
+        clauses = ["bot_id=%s"]
+        args: list[Any] = [bot_id]
+        if inst:
+            clauses.append("instrument=%s")
+            args.append(inst)
+        if status_f:
+            clauses.append("status=%s")
+            args.append(status_f)
+        where = " AND ".join(clauses)
+
+        conn = self._connect()
+        try:
+            with conn.cursor() as cur:
+                cur.execute(
+                    f"""
+                    SELECT * FROM bot_llm_logs
+                    WHERE {where}
+                    ORDER BY created_at DESC LIMIT %s
+                    """,
+                    tuple(args + [limit]),
+                )
+                rows = cur.fetchall() or []
+                cur.execute(
+                    """
+                    SELECT
+                      SUM(CASE WHEN status='ok' THEN 1 ELSE 0 END) AS ok_n,
+                      SUM(CASE WHEN status='error' THEN 1 ELSE 0 END) AS err_n,
+                      AVG(latency_ms) AS avg_lat,
+                      COUNT(*) AS total_n
+                    FROM bot_llm_logs
+                    WHERE bot_id=%s
+                    """,
+                    (bot_id,),
+                )
+                agg = cur.fetchone() or {}
+                cur.execute(
+                    """
+                    SELECT DISTINCT instrument FROM bot_llm_logs
+                    WHERE bot_id=%s AND instrument IS NOT NULL AND instrument <> ''
+                    ORDER BY instrument
+                    """,
+                    (bot_id,),
+                )
+                inst_rows = cur.fetchall() or []
+        finally:
+            conn.close()
+
+        avg_lat = agg.get("avg_lat")
+        return {
+            "logs": [self._row_to_llm_log(r, compact=True) for r in rows],
+            "stats": {
+                "ok": int(agg.get("ok_n") or 0),
+                "error": int(agg.get("err_n") or 0),
+                "total": int(agg.get("total_n") or 0),
+                "avg_latency_ms": float(avg_lat) if avg_lat is not None else None,
+            },
+            "instruments": [
+                str(r["instrument"]) for r in inst_rows if r.get("instrument")
+            ],
+        }
 
     def latest_llm_log(
         self, bot_id: str, *, instrument: str | None = None
     ) -> dict[str, Any] | None:
-        rows = self.list_llm_logs(bot_id, limit=1, instrument=instrument)
+        rows = self.list_llm_logs(bot_id, limit=1, instrument=instrument, compact=False)
         return rows[0] if rows else None
 
     @staticmethod
-    def _row_to_llm_log(row: Mapping[str, Any]) -> dict[str, Any]:
-        def _json(raw: Any) -> Any:
-            if raw is None or raw == "":
-                return None
-            if isinstance(raw, (dict, list)):
-                return raw
+    def _parse_json_field(raw: Any) -> Any:
+        if raw is None or raw == "":
+            return None
+        if isinstance(raw, (dict, list)):
+            return raw
+        try:
+            return json.loads(raw)
+        except (TypeError, json.JSONDecodeError):
+            return None
+
+    @staticmethod
+    def _usage_costs(usage: Mapping[str, Any]) -> dict[str, Any]:
+        """Разбор OpenRouter usage: токены + cost in/out (как на старой platform)."""
+        details = usage.get("cost_details") if isinstance(usage.get("cost_details"), dict) else {}
+        prompt_cost = details.get("upstream_inference_prompt_cost")
+        completion_cost = details.get("upstream_inference_completions_cost")
+        total_cost = usage.get("cost")
+        if total_cost is None:
+            total_cost = details.get("upstream_inference_cost")
+        pt = usage.get("prompt_tokens") or usage.get("promptTokens")
+        ct = usage.get("completion_tokens") or usage.get("completionTokens")
+        tt = usage.get("total_tokens") or usage.get("totalTokens")
+
+        def _f(v: Any) -> float | None:
             try:
-                return json.loads(raw)
-            except (TypeError, json.JSONDecodeError):
+                return float(v) if v is not None and v != "" else None
+            except (TypeError, ValueError):
                 return None
+
+        def _i(v: Any) -> int | None:
+            try:
+                return int(v) if v is not None and v != "" else None
+            except (TypeError, ValueError):
+                return None
+
+        return {
+            "prompt_tokens": _i(pt),
+            "completion_tokens": _i(ct),
+            "total_tokens": _i(tt),
+            "prompt_cost_usd": _f(prompt_cost),
+            "completion_cost_usd": _f(completion_cost),
+            "total_cost_usd": _f(total_cost),
+        }
+
+    @staticmethod
+    def _format_request_display(request: dict[str, Any] | None, *, max_chars: int = 12000) -> str:
+        """Текст запроса для UI: роли messages, как OpenRouterLlmLogFormatter на platform."""
+        if not isinstance(request, dict):
+            return ""
+        messages = request.get("messages")
+        parts: list[str] = []
+        if isinstance(messages, list) and messages:
+            for msg in messages:
+                if not isinstance(msg, dict):
+                    continue
+                role = str(msg.get("role") or "unknown").strip() or "unknown"
+                content = str(msg.get("content") or "")
+                parts.append(f"--- {role} ---\n{content}")
+        elif request.get("payload_meta"):
+            parts.append(
+                "--- meta ---\n"
+                + json.dumps(request.get("payload_meta"), ensure_ascii=False, indent=2)
+            )
+        text = "\n\n".join(parts).strip()
+        if max_chars > 0 and len(text) > max_chars:
+            return text[:max_chars] + f"\n… truncated ({len(text)} chars)"
+        return text
+
+    def _row_to_llm_log(self, row: Mapping[str, Any], *, compact: bool = True) -> dict[str, Any]:
+        request = self._parse_json_field(row.get("request_json"))
+        usage = self._parse_json_field(row.get("usage_json"))
+        costs = self._usage_costs(usage) if isinstance(usage, dict) else {
+            "prompt_tokens": None,
+            "completion_tokens": None,
+            "total_tokens": None,
+            "prompt_cost_usd": None,
+            "completion_cost_usd": None,
+            "total_cost_usd": None,
+        }
+        # В списке не тащим полные messages (OHLC) — только display + meta
+        request_out: Any = request
+        request_display = self._format_request_display(
+            request if isinstance(request, dict) else None,
+            max_chars=12000 if compact else 0,
+        )
+        if compact and isinstance(request, dict):
+            request_out = {
+                "model": request.get("model"),
+                "temperature": request.get("temperature"),
+                "max_tokens": request.get("max_tokens"),
+                "timeout_sec": request.get("timeout_sec"),
+                "payload_meta": request.get("payload_meta"),
+                "has_messages": isinstance(request.get("messages"), list)
+                and bool(request.get("messages")),
+            }
 
         return {
             "id": row["id"],
@@ -1240,11 +1509,13 @@ class BotsRepository:
             "model": row.get("model"),
             "status": row.get("status") or "ok",
             "latency_ms": row.get("latency_ms"),
-            "request": _json(row.get("request_json")),
+            "request": request_out,
+            "request_display": request_display,
             "response_text": row.get("response_text"),
-            "usage": _json(row.get("usage_json")),
+            "usage": usage,
+            "billing": costs,
             "error_message": row.get("error_message"),
-            "chart_levels": _json(row.get("chart_levels_json")),
+            "chart_levels": self._parse_json_field(row.get("chart_levels_json")),
             "side": row.get("side"),
             "confidence": (
                 float(row["confidence"]) if row.get("confidence") is not None else None

@@ -340,7 +340,7 @@
       document.title = `${b.settings.name} — бэктест`;
       const u = (b.settings && b.settings.universe) || {};
       if ($("bt-universe-mode")) $("bt-universe-mode").value = u.mode || "all_linear";
-      if ($("bt-topn")) $("bt-topn").value = u.top_n != null ? u.top_n : 30;
+      if ($("bt-topn")) $("bt-topn").value = u.top_n != null ? u.top_n : 300;
       if ($("bt-turnover")) $("bt-turnover").value = u.min_turnover24h != null ? u.min_turnover24h : 0;
       if ($("bt-whitelist")) {
         const wl = u.whitelist || [];

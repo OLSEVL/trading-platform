@@ -1,0 +1,115 @@
+<!DOCTYPE html>
+<!-- История запросов OpenRouter — /bots/{id}/llm-logs (порт platform logs-analyst). -->
+<html lang="ru">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+  <title>Логи LLM · Trading</title>
+  <link rel="stylesheet" href="/static/app.css?v=hide-book3" />
+</head>
+<body class="page-bot-llm-logs">
+  <header class="top">
+    <div class="row">
+      <nav id="main-nav" class="main-nav"></nav>
+      <span class="brand-sep">/</span>
+      <a class="brand" id="bot-name-link" href="#">Bot</a>
+      <span class="brand-sep">/</span>
+      <div class="brand">Логи LLM</div>
+      <span class="pill mode-pill" id="bot-mode" data-mode="dry_run">Симуляция</span>
+    </div>
+    <div class="row">
+      <a class="btn secondary" id="link-bot" href="#">← Бот</a>
+      <a class="btn secondary" id="link-settings" href="#">Настройки</a>
+      <a class="btn secondary" id="link-scan-log" href="#">Лог скана</a>
+    </div>
+  </header>
+
+  <main class="wrap llm-logs-page">
+    <p class="page-lead">
+      История запросов к OpenRouter (<code>bot_llm_logs</code>): промпт, ответ, токены и стоимость in/out.
+    </p>
+
+    <!-- Сводка: ok / error / latency / $ -->
+    <section class="panel llm-logs-stats" aria-label="Сводка LLM">
+      <div class="llm-stat">
+        <span class="llm-stat-label">Успешных</span>
+        <span class="llm-stat-value" id="stat-ok">—</span>
+      </div>
+      <div class="llm-stat">
+        <span class="llm-stat-label">Ошибок</span>
+        <span class="llm-stat-value" id="stat-err">—</span>
+      </div>
+      <div class="llm-stat">
+        <span class="llm-stat-label">Avg latency</span>
+        <span class="llm-stat-value" id="stat-lat">—</span>
+      </div>
+      <div class="llm-stat">
+        <span class="llm-stat-label">Cost in (стр.)</span>
+        <span class="llm-stat-value" id="stat-cost-in">—</span>
+      </div>
+      <div class="llm-stat">
+        <span class="llm-stat-label">Cost out (стр.)</span>
+        <span class="llm-stat-value" id="stat-cost-out">—</span>
+      </div>
+      <div class="llm-stat">
+        <span class="llm-stat-label">Cost Σ (стр.)</span>
+        <span class="llm-stat-value" id="stat-cost-total">—</span>
+      </div>
+    </section>
+
+    <section class="panel llm-logs-toolbar">
+      <label class="field inline">
+        <span class="field-label">Статус</span>
+        <select id="f-status">
+          <option value="">Все</option>
+          <option value="ok">ok</option>
+          <option value="error">error</option>
+        </select>
+      </label>
+      <label class="field inline">
+        <span class="field-label">Инструмент</span>
+        <select id="f-instrument">
+          <option value="">Все</option>
+        </select>
+      </label>
+      <label class="field inline">
+        <span class="field-label">Лимит</span>
+        <select id="f-limit">
+          <option value="25">25</option>
+          <option value="50" selected>50</option>
+          <option value="100">100</option>
+          <option value="200">200</option>
+        </select>
+      </label>
+      <button type="button" class="btn secondary" id="btn-reload">Обновить</button>
+      <span class="muted" id="logs-meta">—</span>
+    </section>
+
+    <section class="panel llm-logs-table-wrap">
+      <div class="overflow-x">
+        <table class="llm-logs-table" id="tbl-logs">
+          <thead>
+            <tr>
+              <th>Время</th>
+              <th>Инструмент</th>
+              <th>Статус</th>
+              <th>Side</th>
+              <th>Модель</th>
+              <th>Latency</th>
+              <th>Токены in/out</th>
+              <th>Стоимость in/out</th>
+              <th>Ответ / запрос</th>
+            </tr>
+          </thead>
+          <tbody id="tbl-body">
+            <tr><td colspan="9" class="muted">Загрузка…</td></tr>
+          </tbody>
+        </table>
+      </div>
+    </section>
+  </main>
+
+  <script src="/static/nav.js?v=nav12"></script>
+  <script src="/static/bot-llm-logs.js?v=llm-logs2"></script>
+</body>
+</html>
